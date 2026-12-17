@@ -8,6 +8,17 @@
   check('Imperial is the default display',panel.shadowRoot.textContent.includes('°F')&&panel.setting('display_units')==='Imperial');
   check('Save bar is hidden with no unsaved changes',q('.sticky-save').hidden);
   check('Gauges show live backend metrics',q('.metrics').textContent.includes('1.12'));
+  seed.settings.entities.camera='camera.greenhouse';hass.states['camera.greenhouse']={entity_id:'camera.greenhouse',state:'idle',attributes:{friendly_name:'Greenhouse',entity_picture:'/api/camera_proxy/camera.greenhouse?token=test'}};
+  hass.states['camera.second']={entity_id:'camera.second',state:'idle',attributes:{friendly_name:'Second camera',entity_picture:'/api/camera_proxy/camera.second?token=test'}};
+  panel._receive(structuredClone(seed));check('Assigned camera shows a snapshot without live helpers',!!q('.camera-gallery img'));
+  let cameraConfigs=[];window.loadCardHelpers=async()=>({createCardElement:config=>{cameraConfigs.push(config);return document.createElement('hui-picture-entity-card');}});
+  await panel._loadCameras();check('Camera uses the native live picture entity card',cameraConfigs[0]?.camera_view==='live'&&q('hui-picture-entity-card')?.hass===hass);
+  const cameraCard=q('hui-picture-entity-card');panel.render();check('Camera playback survives dashboard updates',q('hui-picture-entity-card')===cameraCard);
+  q('[data-tab="settings"]').click();const addCamera=q('[data-add-camera]');addCamera.value='camera.second';q('[data-action="add-camera"]').click();check('Additional camera can be added as a draft',panel.setting('additional_cameras').includes('camera.second'));
+  q('[data-action="save"]').click();await wait(70);q('[data-tab="overview"]').click();await panel._loadCameras();check('Multiple configured cameras appear',q('.camera-gallery').querySelectorAll('[data-camera-id]').length===2);
+  q('[data-tab="settings"]').click();q('[data-remove-camera="camera.second"]').click();q('[data-action="save"]').click();await wait(70);q('[data-tab="overview"]').click();check('Additional camera can be removed',q('.camera-gallery').querySelectorAll('[data-camera-id]').length===1);
+  delete window.loadCardHelpers;
+
   const mountHeight=document.querySelector('#mount').style.height;document.querySelector('#mount').style.height='auto';
   const scroller=q('main');scroller.scrollTop=300;
   check('Content scrolls when the panel parent has no explicit height',scroller.scrollHeight>scroller.clientHeight&&scroller.scrollTop>0&&panel.getBoundingClientRect().height<=innerHeight+1);
@@ -26,7 +37,7 @@
   check('Preset remains a local draft before save',panel.setting('light.hours')===18&&seed.settings.light.hours===16);
   check('Save bar appears for unsaved changes',!q('.sticky-save').hidden);
   q('[data-action="save"]').click();await wait(70);
-  check('One configure command persists the schedule',seed.settings.light.hours===18&&calls.some(c=>c.command==='configure'&&c.values.light.hours===18));
+  check('One configure command persists the schedule',seed.settings.light.hours===18&&calls.some(c=>c.command==='configure'&&c.values.light?.hours===18));
   q('[data-handle="start"]').focus();q('[data-handle="start"]').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true,composed:true}));
   check('Timeline supports keyboard increments',panel.setting('light.start')==='06:15');
   const r=q('[data-timeline]').getBoundingClientRect();q('[data-handle="start"]').dispatchEvent(new PointerEvent('pointerdown',{clientX:r.left+r.width/4,bubbles:true,composed:true}));window.dispatchEvent(new PointerEvent('pointermove',{clientX:r.left+r.width*.625,bubbles:true}));window.dispatchEvent(new PointerEvent('pointerup',{bubbles:true}));

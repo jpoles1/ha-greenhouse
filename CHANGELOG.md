@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.0
+
+- Show one or more configured cameras with Home Assistant live view when available and snapshot fallback.
+
 ## 0.2.0
 
 - Add persisted Imperial/Metric dashboard units, defaulting to Imperial, with converted temperature inputs, charts, dew point, absolute humidity and notification temperatures.

@@ -18,6 +18,12 @@ def readings(t=22,rh=60,ot=10,oh=50):
 
 
 class EngineTests(unittest.TestCase):
+    def test_camera_assignments_validate(self):
+        self.assertEqual(e.validate({"additional_cameras": ["camera.second"]})["additional_cameras"], ["camera.second"])
+        for patch in ({"additional_cameras": "camera.second"}, {"additional_cameras": ["sensor.bad"]}, {"additional_cameras": ["camera.same", "camera.same"]}, {"entities": {"camera": "camera.same"}, "additional_cameras": ["camera.same"]}):
+            with self.subTest(patch=patch), self.assertRaises(ValueError):
+                e.validate(patch)
+
     def test_dashboard_units_default_to_imperial_and_validate(self):
         self.assertEqual(config()["display_units"], "Imperial")
         self.assertEqual(config(display_units="Metric")["display_units"], "Metric")

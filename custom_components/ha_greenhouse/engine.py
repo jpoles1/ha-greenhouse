@@ -63,6 +63,11 @@ def validate(patch: dict, base: dict | None = None) -> dict:
         allowed = ("switch", "light") if key == "light" else ("switch", "fan") if key in ("exhaust", "circulation") else ("switch",) if key in CHANNELS else ("binary_sensor",) if key in ("leak", "reservoir_empty") else ("camera",) if key == "camera" else ("sensor",)
         if domain not in allowed:
             raise ValueError(f"{key} requires one of these domains: {', '.join(allowed)}")
+    cameras = s["additional_cameras"]
+    if not isinstance(cameras, list) or any(not isinstance(camera, str) or not re.fullmatch(r"camera\.[a-z0-9_]+", camera) for camera in cameras):
+        raise ValueError("Additional cameras must be camera entity IDs")
+    if len(cameras) != len(set(cameras)) or s["entities"]["camera"] in cameras:
+        raise ValueError("Each camera can only be added once")
     assigned = [s["entities"][key] for key in CHANNELS if s["entities"][key]]
     if len(assigned) != len(set(assigned)):
         raise ValueError("An actuator cannot be assigned to more than one control role")
