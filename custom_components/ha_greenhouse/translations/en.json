@@ -1,0 +1,52 @@
+{
+  "title": "HA Greenhouse",
+  "config": {
+    "step": {
+      "user": {
+        "title": "Set up your greenhouse",
+        "description": "Select existing Home Assistant sensors and optionally your light. The HA Greenhouse sidebar is installed automatically. All automatic controllers and notifications start disabled. Add other equipment later in the panel.",
+        "data": {
+          "name": "Greenhouse name",
+          "temperature": "Greenhouse temperature",
+          "humidity": "Greenhouse humidity",
+          "co2": "Greenhouse CO2",
+          "outside_temperature": "Outside temperature",
+          "outside_humidity": "Outside humidity",
+          "light": "Grow light"
+        }
+      }
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "HA Greenhouse device assignments",
+        "description": "Select existing sensors and relay-controlled equipment. Clear an optional selection to unassign it. Targets, schedules, limits and alerts are configured in the HA Greenhouse sidebar.",
+        "data": {
+          "temperature": "Greenhouse temperature",
+          "humidity": "Greenhouse humidity",
+          "co2": "Greenhouse CO2",
+          "outside_temperature": "Outside temperature",
+          "outside_humidity": "Outside humidity",
+          "light": "Grow light",
+          "heater": "Heater relay",
+          "exhaust": "Exhaust fan",
+          "circulation": "Circulation fan",
+          "humidifier": "Humidifier relay",
+          "pump": "Irrigation pump",
+          "soil_moisture": "Soil moisture (%)",
+          "power": "Light power",
+          "energy": "Light daily energy",
+          "vpd": "Existing greenhouse VPD history (optional)",
+          "outside_vpd": "Existing outside VPD history (optional)",
+          "reservoir_empty": "Reservoir empty (On means empty)",
+          "leak": "Leak sensor (On means leak)",
+          "camera": "Camera"
+        }
+      }
+    },
+    "error": {
+      "invalid_settings": "The assignments conflict with an enabled controller. Pause that controller in the HA Greenhouse panel before removing its required sensors/devices."
+    }
+  }
+}

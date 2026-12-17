@@ -1,0 +1,54 @@
+/* Executed only by the offline browser test page; never shipped as HA assets. */
+(async()=>{
+ const results=[];const wait=ms=>new Promise(r=>setTimeout(r,ms));const {panel,hass,seed,calls}=window.demo;
+ const q=s=>panel.shadowRoot.querySelector(s);const check=(name,ok)=>{results.push({name,passed:!!ok});if(!ok)throw Error(name);};
+ try{
+  for(let i=0;i<30&&!q('.metrics');i++)await wait(50);
+  check('Dedicated panel loads authenticated backend snapshot',!!q('.metrics')&&panel._data.entry_id==='preview-greenhouse');
+  check('Gauges show live backend metrics',q('.metrics').textContent.includes('1.12'));
+  check('Power and energy sources are visible in the unified overview',panel.shadowRoot.textContent.includes('Power now')&&panel.shadowRoot.textContent.includes('Energy today'));
+  check('History chart renders recorded data',!!q('[data-plot]'));
+  q('[data-tab="lighting"]').click();
+  check('Photoperiod has accessible draggable handles',panel.shadowRoot.querySelectorAll('[data-handle]').length===2);
+  q('[data-preset="18"]').click();
+  check('Preset remains a local draft before save',panel.setting('light.hours')===18&&seed.settings.light.hours===16);
+  q('[data-action="save"]').click();await wait(70);
+  check('One configure command persists the schedule',seed.settings.light.hours===18&&calls.some(c=>c.command==='configure'&&c.values.light.hours===18));
+  q('[data-handle="start"]').focus();q('[data-handle="start"]').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true,composed:true}));
+  check('Timeline supports keyboard increments',panel.setting('light.start')==='06:15');
+  const r=q('[data-timeline]').getBoundingClientRect();q('[data-handle="start"]').dispatchEvent(new PointerEvent('pointerdown',{clientX:r.left+r.width/4,bubbles:true,composed:true}));window.dispatchEvent(new PointerEvent('pointermove',{clientX:r.left+r.width*.625,bubbles:true}));window.dispatchEvent(new PointerEvent('pointerup',{bubbles:true}));
+  check('Timeline supports pointer drag',panel.setting('light.start')==='15:00');
+  q('[data-action="discard"]').click();
+  check('Discard restores saved backend settings',panel.setting('light.start')==='06:00');
+  q('[data-device="light"][data-mode="off"]').click();await wait(70);
+  check('Manual control uses the integration command API',calls.at(-1).type==='ha_greenhouse/command'&&calls.at(-1).values.channel==='light'&&seed.devices.light.on===false);
+  q('[data-device="light"][data-mode="auto"]').click();await wait(70);
+  check('Auto cancels manual override',!seed.overrides.light);
+  q('[data-tab="climate"]').click();
+  const heat=q('[data-path="climate.day.heat"]');heat.value='21';heat.dispatchEvent(new Event('input',{bubbles:true}));panel.render();
+  check('Target drafts survive backend updates',q('[data-path="climate.day.heat"]').value==='21');
+  q('[data-action="save"]').click();await wait(70);
+  check('Climate settings save through central controller',seed.settings.climate.day.heat===21);
+  const badHeat=q('[data-path="climate.day.heat"]');badHeat.value='35';badHeat.dispatchEvent(new Event('input',{bubbles:true}));badHeat.blur();panel.render();q('[data-action="save"]').click();await wait(70);
+  check('Rejected settings retain edits and show a concrete error',seed.settings.climate.day.heat===21&&panel.setting('climate.day.heat')===35&&q('.toast.error'));
+  q('[data-action="discard"]').click();
+  q('[data-tab="irrigation"]').click();
+  check('Watering screen shows budget and interlock state',panel.shadowRoot.textContent.includes('Reserved today')&&panel.shadowRoot.textContent.includes('Interlocks clear'));
+  q('[data-action="water"]').click();await wait(70);
+  check('Manual watering requests a bounded pulse',calls.at(-1).command==='water'&&calls.at(-1).values.seconds===10&&seed.water.used===10);
+  q('[data-action="stop"]').click();await wait(70);
+  check('Stop pauses automatic control and ends watering',seed.settings.enabled===false&&seed.water.until===0);
+  q('[data-tab="settings"]').click();
+  check('Mappings and all controllers live in one panel',q('[data-path="entities.heater"]')&&q('[data-path="entities.pump"]')&&q('[data-path="alerts.notify_action"]'));
+  const notify=q('[data-path="alerts.notify_action"]');notify.value='notify.mobile_app_preview_phone';notify.dispatchEvent(new Event('change',{bubbles:true}));
+  q('[data-action="save"]').click();await wait(70);
+  check('Notification choice persists with controller settings',seed.settings.alerts.notify_action==='notify.mobile_app_preview_phone');
+  q('[data-tab="overview"]').click();hass.connection.connected=false;panel.render();
+  check('Offline state marks stale values and disables actions',q('[data-action="stop"]').disabled&&panel.shadowRoot.textContent.includes('may be stale'));
+  hass.connection.connected=true;panel.render();
+  q('[data-tab="events"]').click();check('Activity feed shows backend controller events',panel.shadowRoot.textContent.includes('Simulated configure'));
+  q('[data-tab="overview"]').click();
+  check('No horizontal overflow at current viewport',document.documentElement.scrollWidth<=innerWidth);
+ }catch(e){results.push({name:String(e.stack||e),passed:false});}
+ const out=document.createElement('pre');out.id='test-results';out.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;max-width:100%;color:white';out.textContent=JSON.stringify(results,null,2);document.body.append(out);document.title=results.every(r=>r.passed)?'TESTS PASSED':'TESTS FAILED';
+})();
