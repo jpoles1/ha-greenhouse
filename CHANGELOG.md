@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.0
+
+- Add persisted Imperial/Metric dashboard units, defaulting to Imperial, with converted temperature inputs, charts, dew point, absolute humidity and notification temperatures.
+- Use selected VPD sensors for live monitoring and history; calculate live values and reconstruct history from recorded temperature/RH when no VPD source is mapped.
+- Keep a prominent Save/Discard bar visible outside the scrolling tab body.
+- Resize photoperiod edges or move the full interval with a middle grip; support keyboard controls, overnight and zero/full-day boundaries.
+
+
 ## 0.1.1
 
 - Restore the official persistent_notification dependency and notification calls after the branding rename.

@@ -5,11 +5,13 @@
  try{
   for(let i=0;i<30&&!q('.metrics');i++)await wait(50);
   check('Dedicated panel loads authenticated backend snapshot',!!q('.metrics')&&panel._data.entry_id==='preview-greenhouse');
+  check('Imperial is the default display',panel.shadowRoot.textContent.includes('°F')&&panel.setting('display_units')==='Imperial');
+  check('Save bar is visible with no unsaved changes',!!q('.sticky-save')&&q('[data-action="save"]').disabled);
   check('Gauges show live backend metrics',q('.metrics').textContent.includes('1.12'));
   check('Power and energy sources are visible in the unified overview',panel.shadowRoot.textContent.includes('Power now')&&panel.shadowRoot.textContent.includes('Energy today'));
   check('History chart renders recorded data',!!q('[data-plot]'));
   q('[data-tab="lighting"]').click();
-  check('Photoperiod has accessible draggable handles',panel.shadowRoot.querySelectorAll('[data-handle]').length===2);
+  check('Photoperiod has accessible draggable handles',panel.shadowRoot.querySelectorAll('[data-handle]').length===3);
   q('[data-preset="18"]').click();
   check('Preset remains a local draft before save',panel.setting('light.hours')===18&&seed.settings.light.hours===16);
   q('[data-action="save"]').click();await wait(70);
@@ -17,7 +19,12 @@
   q('[data-handle="start"]').focus();q('[data-handle="start"]').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true,composed:true}));
   check('Timeline supports keyboard increments',panel.setting('light.start')==='06:15');
   const r=q('[data-timeline]').getBoundingClientRect();q('[data-handle="start"]').dispatchEvent(new PointerEvent('pointerdown',{clientX:r.left+r.width/4,bubbles:true,composed:true}));window.dispatchEvent(new PointerEvent('pointermove',{clientX:r.left+r.width*.625,bubbles:true}));window.dispatchEvent(new PointerEvent('pointerup',{bubbles:true}));
-  check('Timeline supports pointer drag',panel.setting('light.start')==='15:00');
+  check('Timeline supports pointer drag',panel.setting('light.start')==='15:15');
+  const savedDuration=panel.setting('light.hours'),savedStart=panel.setting('light.start');
+  const moveRect=q('[data-timeline]').getBoundingClientRect();q('[data-handle="move"]').dispatchEvent(new PointerEvent('pointerdown',{clientX:moveRect.left+moveRect.width*.5,bubbles:true,composed:true}));window.dispatchEvent(new PointerEvent('pointermove',{clientX:moveRect.left+moveRect.width*.625,bubbles:true}));window.dispatchEvent(new PointerEvent('pointerup',{bubbles:true}));
+  check('Middle drag shifts both endpoints without changing duration',panel.setting('light.start')==='18:15'&&panel.setting('light.hours')===savedDuration);
+  panel._draft['light.hours']=24;panel._moveHandle('move',180,1380,1440);check('Moving a full-day interval preserves 24 hours',panel.setting('light.start')==='02:00'&&panel.setting('light.hours')===24);
+  panel._draft['light.hours']=0;panel._moveHandle('end',15,360,0);check('End resize grows a zero-length interval',panel.setting('light.hours')===.25);
   q('[data-action="discard"]').click();
   check('Discard restores saved backend settings',panel.setting('light.start')==='06:00');
   q('[data-device="light"][data-mode="off"]').click();await wait(70);
@@ -25,12 +32,13 @@
   q('[data-device="light"][data-mode="auto"]').click();await wait(70);
   check('Auto cancels manual override',!seed.overrides.light);
   q('[data-tab="climate"]').click();
-  const heat=q('[data-path="climate.day.heat"]');heat.value='21';heat.dispatchEvent(new Event('input',{bubbles:true}));panel.render();
-  check('Target drafts survive backend updates',q('[data-path="climate.day.heat"]').value==='21');
+  const heat=q('[data-path="climate.day.heat"]');heat.value='69.8';heat.dispatchEvent(new Event('input',{bubbles:true}));panel.render();
+  check('Save enables while a field is being edited',!q('[data-action="save"]').disabled);
+  check('Target drafts survive backend updates',q('[data-path="climate.day.heat"]').value==='69.8');
   q('[data-action="save"]').click();await wait(70);
-  check('Climate settings save through central controller',seed.settings.climate.day.heat===21);
-  const badHeat=q('[data-path="climate.day.heat"]');badHeat.value='35';badHeat.dispatchEvent(new Event('input',{bubbles:true}));badHeat.blur();panel.render();q('[data-action="save"]').click();await wait(70);
-  check('Rejected settings retain edits and show a concrete error',seed.settings.climate.day.heat===21&&panel.setting('climate.day.heat')===35&&q('.toast.error'));
+  check('Climate settings save through central controller',Math.abs(seed.settings.climate.day.heat-21)<1e-9);
+  const badHeat=q('[data-path="climate.day.heat"]');badHeat.value='95';badHeat.dispatchEvent(new Event('input',{bubbles:true}));badHeat.blur();panel.render();q('[data-action="save"]').click();await wait(70);
+  check('Rejected settings retain edits and show a concrete error',Math.abs(seed.settings.climate.day.heat-21)<1e-9&&panel.setting('climate.day.heat')===35&&q('.toast.error'));
   q('[data-action="discard"]').click();
   q('[data-tab="irrigation"]').click();
   check('Watering screen shows budget and interlock state',panel.shadowRoot.textContent.includes('Reserved today')&&panel.shadowRoot.textContent.includes('Interlocks clear'));
@@ -40,6 +48,10 @@
   check('Stop pauses automatic control and ends watering',seed.settings.enabled===false&&seed.water.until===0);
   q('[data-tab="settings"]').click();
   check('Mappings and all controllers live in one panel',q('[data-path="entities.heater"]')&&q('[data-path="entities.pump"]')&&q('[data-path="alerts.notify_action"]'));
+  const units=q('[data-path="display_units"]');units.value='Metric';units.dispatchEvent(new Event('change',{bubbles:true}));q('[data-action="save"]').click();await wait(70);
+  check('Metric preference is persisted without converting canonical targets',seed.settings.display_units==='Metric'&&Math.abs(seed.settings.climate.day.heat-21)<1e-9);
+  q('[data-tab="climate"]').click();check('Metric target editors show Celsius',q('[data-path="climate.day.heat"]').value==='21');q('[data-tab="settings"]').click();
+  const main=q('main');main.scrollTop=main.scrollHeight;const bar=q('.sticky-save').getBoundingClientRect();check('Save remains in the viewport at the bottom of long settings',bar.bottom<=innerHeight+1&&bar.top>=0);check('Only the active tab body scrolls',main.scrollHeight>main.clientHeight&&panel.getBoundingClientRect().height<=innerHeight+1);
   const notify=q('[data-path="alerts.notify_action"]');notify.value='notify.mobile_app_preview_phone';notify.dispatchEvent(new Event('change',{bubbles:true}));
   q('[data-action="save"]').click();await wait(70);
   check('Notification choice persists with controller settings',seed.settings.alerts.notify_action==='notify.mobile_app_preview_phone');
@@ -47,6 +59,15 @@
   check('Offline state marks stale values and disables actions',q('[data-action="stop"]').disabled&&panel.shadowRoot.textContent.includes('may be stale'));
   hass.connection.connected=true;panel.render();
   q('[data-tab="events"]').click();check('Activity feed shows backend controller events',panel.shadowRoot.textContent.includes('Simulated configure'));
+  const original=structuredClone(seed.settings.entities);seed.settings.entities.vpd='';seed.settings.entities.outside_vpd='';panel._receive(structuredClone(seed));panel._metric='vpd';await panel._loadHistory(true);
+  check('Unmapped VPD requests recorded temperature and humidity',panel._historyIds().includes('sensor.greenhouse_temperature')&&panel._historyIds().includes('sensor.greenhouse_humidity')&&!panel._historyIds().includes('sensor.greenhouse_vpd'));
+  check('Back-calculated VPD history renders both series',panel._chartData().every(s=>s.calculated&&s.points.some(p=>p.v!=null)));
+  panel._history={'sensor.greenhouse_temperature':[{t:1,v:25},{t:3,v:null},{t:4,v:20}],'sensor.greenhouse_humidity':[{t:2,v:60},{t:5,v:100}]};const derived=panel._derivedVpd(panel._vpdSeries()[0]);
+  check('Historical VPD aligns inputs and preserves unavailable gaps',derived[0].v===null&&Math.abs(derived[1].v-1.2671)<.001&&derived[2].v===null&&derived.at(-1).v===0);
+  panel._history={'sensor.greenhouse_temperature':[{t:1,v:77,unit:'°F'}],'sensor.greenhouse_humidity':[{t:1,v:60,unit:'%'}]};check('Historical source units convert Fahrenheit before calculating VPD',Math.abs(panel._derivedVpd(panel._vpdSeries()[0])[0].v-1.2671)<.001);
+  panel._history['sensor.greenhouse_humidity'][0].unit='V';check('Invalid historical humidity units leave a gap',panel._derivedVpd(panel._vpdSeries()[0])[0].v===null);
+  seed.settings.entities=original;panel._receive(structuredClone(seed));await panel._loadHistory(true);
+  check('Mapped VPD uses the selected sensor history',panel._historyIds().includes('sensor.greenhouse_vpd')&&panel._chartData().every(s=>!s.calculated));
   q('[data-tab="overview"]').click();
   check('No horizontal overflow at current viewport',document.documentElement.scrollWidth<=innerWidth);
  }catch(e){results.push({name:String(e.stack||e),passed:false});}

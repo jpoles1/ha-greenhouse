@@ -2,7 +2,7 @@
 
 One Home Assistant custom integration for a greenhouse: monitoring, photoperiod scheduling, climate control, irrigation, notifications, and a dedicated sidebar interface. The frontend ships **inside the integration** and is installed/updated with it. No dashboard YAML, separate helper package, manually registered resource, Scheduler, Mushroom, or ApexCharts is required.
 
-**Pre-release 0.1.0.** Functional testing on a real Home Assistant installation is pending. See [validation](docs/VALIDATION.md). Install through HACS as a custom repository: `jpoles1/ha-greenhouse` (Integration category). It is not listed in the default catalog.
+**Pre-release 0.2.0.** Functional testing on a real Home Assistant installation is pending. See [validation](docs/VALIDATION.md). Install through HACS as a custom repository: `jpoles1/ha-greenhouse` (Integration category). It is not listed in the default catalog.
 
 ## Features
 
@@ -49,6 +49,8 @@ The integration's interface and commands are admin-only. HA-native entities use 
 
 Thermostat (`climate`), native humidifier devices, variable fan speed, dimming/ramping, CO₂ injection, multiple independently scheduled lighting zones, PPFD/DLI, nutrient dosing, and multi-pump irrigation are not implemented in 0.1.0. Multiple greenhouse entries share the same sidebar selector; each has its own settings, storage, device and controllers. Assigning the same actuator to multiple greenhouse entries is rejected.
 
+The tab content scrolls within the viewport while navigation and the bottom Save/Discard bar stay visible. Drafts survive navigation and incoming state updates. Drag the photoperiod ON/OFF edges to resize, or its middle grip to move both boundaries while preserving duration. Arrow keys move 15 minutes; Shift+Arrow moves an hour.
+
 ## Light and manual modes
 
 - Automatic control and Light schedule must both be on for scheduled lighting.
@@ -60,7 +62,7 @@ Thermostat (`climate`), native humidifier devices, variable fan speed, dimming/r
 
 ## Climate behavior
 
-Temperatures and setpoints in this panel are Celsius. Sensors reporting Fahrenheit are converted. Native HA temperature entities can still display in your HA-selected unit.
+Choose **Imperial** or **Metric** in Settings → Dashboard preferences. Imperial is the default: temperatures and setpoints use °F, and absolute humidity uses grains/ft³. Metric uses °C and g/m³. Temperature hysteresis converts as a difference (without a 32-degree offset). VPD remains in kPa in both systems. Controller targets are stored internally in Celsius, so changing display units never changes their physical meaning. Native HA entities follow HA’s own unit settings.
 
 The default day profile is 20°C heat / 28°C cool / 45–75% RH; night is 16°C heat / 26°C cool / 40–75% RH. These are editable starting points, not crop-specific recommendations. Automatic profile selection follows the configured photoperiod even if the light schedule is not enabled. Set a fixed Day or Night profile when desired.
 
@@ -88,9 +90,9 @@ CO₂ thresholds are plant-monitoring settings, not life-safety alarms. Actuator
 
 ## History and camera
 
-Charts use authenticated HA History/Recorder requests, at most once a minute for the selected metric/range. Data unavailable in Recorder cannot be recreated. Charts use raw retained history, not long-term statistics; the 7-day view needs seven days retained. Temperature history converts source Fahrenheit values to Celsius. Summaries are labeled sample averages; light on/off durations are time-weighted from reported state history.
+Charts use authenticated HA History/Recorder requests, at most once a minute for the selected metric/range. VPD can be reconstructed from recorded temperature and humidity when those inputs are available; other missing Recorder data cannot be recreated. Charts use raw retained history, not long-term statistics; the 7-day view needs seven days retained. Temperature history converts source units to the selected dashboard units. Summaries are labeled sample averages; light on/off durations are time-weighted from reported state history.
 
-The integration calculates fresh VPD itself. You may also map the existing Greenhouse VPD / Outside VPD entities for historical charts; otherwise the integration's own VPD entities are used and begin recording after installation. Camera display uses the HA entity's snapshot URL and current HA session context.
+Select existing Greenhouse VPD / Outside VPD sensors in Settings to use their readings and retained history. A selected source is authoritative; an unavailable, stale or invalid source is shown as unavailable. Leave either VPD assignment blank to calculate its current value from temperature/RH and reconstruct history from those recorded inputs. Historical estimates align the most recent reported inputs at each timestamp, convert temperature units, and preserve unavailable/invalid-input gaps. Calculated history is labeled and does not create or rewrite Recorder entries. Older coverage is limited by retained temperature/RH history. Camera display uses the HA entity's snapshot URL and current HA session context.
 
 ## Existing automation conflicts
 

@@ -1,7 +1,7 @@
 """Integration constants. There are no device IDs or credentials in this module."""
 
 DOMAIN = "ha_greenhouse"
-VERSION = "0.1.1"
+VERSION = "0.2.0"
 PANEL_PATH = "ha-greenhouse-control"
 PLATFORMS = ["sensor", "binary_sensor", "switch", "select", "number", "time"]
 CHANNELS = ("light", "heater", "exhaust", "circulation", "humidifier", "pump")
@@ -9,6 +9,7 @@ METRICS = ("temperature", "humidity", "co2", "outside_temperature", "outside_hum
 SENSOR_ROLES = METRICS + ("vpd", "outside_vpd", "reservoir_empty", "leak", "camera")
 
 DEFAULTS = {
+    "display_units": "Imperial",
     "enabled": False,
     "entities": {key: "" for key in CHANNELS + SENSOR_ROLES},
     "light": {"enabled": False, "start": "06:00", "hours": 16.0, "preset": "16/8"},

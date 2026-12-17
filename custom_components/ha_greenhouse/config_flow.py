@@ -27,6 +27,8 @@ class GreenhouseConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             vol.Optional("co2"): role_selector("co2"),
             vol.Optional("outside_temperature"): role_selector("outside_temperature"),
             vol.Optional("outside_humidity"): role_selector("outside_humidity"),
+            vol.Optional("vpd"): role_selector("vpd"),
+            vol.Optional("outside_vpd"): role_selector("outside_vpd"),
             vol.Optional("light"): role_selector("light"),
         })
         return self.async_show_form(step_id="user", data_schema=schema)

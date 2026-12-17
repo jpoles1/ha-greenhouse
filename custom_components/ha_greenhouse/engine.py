@@ -47,6 +47,8 @@ def validate(patch: dict, base: dict | None = None) -> dict:
     if not isinstance(patch, dict):
         raise ValueError("Settings must be an object")
     s = merge(DEFAULTS if base is None else base, patch)
+    if s["display_units"] not in ("Imperial", "Metric"):
+        raise ValueError("Dashboard units must be Imperial or Metric")
     for obj, key in [(s, "enabled"), (s["light"], "enabled"), (s["climate"], "enabled"),
                      (s["irrigation"], "enabled"), (s["irrigation"], "require_reservoir"),
                      (s["alerts"], "enabled"), (s["alerts"], "recovery")]:
@@ -234,6 +236,14 @@ def plan(s: dict, readings: dict[str, Reading], actual: dict[str, bool | None], 
     out.metrics = {"temperature":t,"humidity":rh,"outside_temperature":ot,"outside_humidity":oh,"co2":co2,**psych,
                    **{"outside_"+key:value for key,value in outside.items()},
                    "outside_adjusted_rh": outside["vapor_pressure"]/saturation(t)*100 if t is not None and outside["vapor_pressure"] is not None else None}
+    # A selected VPD source is authoritative for both monitoring and history.
+    # Never mask an unavailable/invalid mapped source with a calculated value.
+    for role in ("vpd", "outside_vpd"):
+        if s["entities"][role]:
+            reading = readings.get(role)
+            value = reading.number(age) if reading else None
+            scale = {"kPa": 1, "Pa": 0.001, "hPa": 0.1, "mbar": 0.1}.get(reading.unit) if reading else None
+            out.metrics[role] = value * scale if value is not None and scale is not None and 0 <= value * scale <= 20 else None
     day = light_phase(now,s["light"])
     out.profile = s["climate"]["profile"] if s["climate"]["profile"] != "Auto" else "Day" if day else "Night"
     profile, c = s["climate"][out.profile.lower()], s["climate"]
@@ -283,7 +293,7 @@ def plan(s: dict, readings: dict[str, Reading], actual: dict[str, bool | None], 
         out.force_off.update(("heater","humidifier"))
     for role in out.force_off:
         out.desired[role]=False
-    for role in ("temperature","humidity","co2","outside_temperature","outside_humidity"):
+    for role in ("temperature","humidity","co2","outside_temperature","outside_humidity","vpd","outside_vpd"):
         if s["entities"][role] and out.metrics[role] is None:
             out.alerts["missing_"+role]=role.title()+" sensor unavailable or stale"
     for role in ("reservoir_empty","leak"):
@@ -300,6 +310,8 @@ def plan(s: dict, readings: dict[str, Reading], actual: dict[str, bool | None], 
     for key,low,high,unit in (("vpd",a["vpd_low"],a["vpd_high"],"kPa"),("temperature",a["temperature_low"],a["temperature_high"],"°C"),("co2",0,a["co2_high"],"ppm")):
         value=out.metrics[key]
         if value is not None and not low <= value <= high:
+            if key == "temperature" and s["display_units"] == "Imperial":
+                value, unit = value * 9 / 5 + 32, "°F"
             out.alerts[key]=f"{key.replace('_',' ').upper()} {value:.2f} {unit} is outside its monitoring range"
     out.water_block=watering_block(s,readings,s["irrigation"]["seconds"],used_water)
     if enabled and s["irrigation"]["enabled"] and not out.water_block:

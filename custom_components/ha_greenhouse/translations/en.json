@@ -12,7 +12,9 @@
           "co2": "Greenhouse CO2",
           "outside_temperature": "Outside temperature",
           "outside_humidity": "Outside humidity",
-          "light": "Grow light"
+          "light": "Grow light",
+          "vpd": "Greenhouse VPD sensor (optional)",
+          "outside_vpd": "Outside VPD sensor (optional)"
         }
       }
     }

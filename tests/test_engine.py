@@ -18,6 +18,37 @@ def readings(t=22,rh=60,ot=10,oh=50):
 
 
 class EngineTests(unittest.TestCase):
+    def test_dashboard_units_default_to_imperial_and_validate(self):
+        self.assertEqual(config()["display_units"], "Imperial")
+        self.assertEqual(config(display_units="Metric")["display_units"], "Metric")
+        for value in ("Kelvin", None, 1):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                config(display_units=value)
+
+    def test_selected_vpd_sensor_overrides_calculation(self):
+        s=config(entities={"vpd":"sensor.vpd", "outside_vpd":"sensor.outside_vpd"})
+        r=readings();r.update(vpd=e.Reading(1.73,"kPa"),outside_vpd=e.Reading(850,"Pa"))
+        result=e.plan(s,r,{},now(),set())
+        self.assertEqual(result.metrics["vpd"],1.73)
+        self.assertAlmostEqual(result.metrics["outside_vpd"],.85)
+        self.assertIn("vpd",result.alerts)
+
+    def test_no_vpd_source_uses_calculated_value(self):
+        result=e.plan(config(),readings(t=25,rh=60),{},now(),set())
+        self.assertAlmostEqual(result.metrics["vpd"],1.2671,places=3)
+
+    def test_invalid_selected_vpd_is_not_silently_replaced(self):
+        s=config(entities={"vpd":"sensor.vpd"})
+        for value in (e.Reading(1,"kPa",99999),e.Reading("unavailable","kPa"),e.Reading(-1,"kPa"),e.Reading(1,"%")):
+            r=readings();r["vpd"]=value
+            result=e.plan(s,r,{},now(),set())
+            self.assertIsNone(result.metrics["vpd"])
+            self.assertIn("missing_vpd",result.alerts)
+
+    def test_temperature_notifications_follow_selected_units(self):
+        self.assertIn("°F",e.plan(config(),readings(t=50),{},now(),set()).alerts["temperature"])
+        self.assertIn("°C",e.plan(config(display_units="Metric"),readings(t=50),{},now(),set()).alerts["temperature"])
+
     def test_first_install_has_no_automatic_side_effects(self):
         p=e.plan(config(),readings(),{},now(),set())
         self.assertEqual(p.desired,{})
