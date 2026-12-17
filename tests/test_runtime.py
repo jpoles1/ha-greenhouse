@@ -44,10 +44,10 @@ Runtime=runtime_module.GreenhouseRuntime
 
 class FakeServices:
     def __init__(self,hass):self.hass=hass;self.calls=[];self.fail=set();self.no_feedback=set();self.notifications={}
-    def has_service(self,domain,service):return domain in ('switch','fan','light','persisgreenhouse_notification','notify')
+    def has_service(self,domain,service):return domain in ('switch','fan','light','persistent_notification','notify')
     async def async_call(self,domain,service,data,blocking=True):
         self.calls.append((domain,service,deepcopy(data)));self.hass.order.append(('service',domain,service,deepcopy(data)))
-        if domain=='persisgreenhouse_notification':
+        if domain=='persistent_notification':
             if service=='create':self.notifications[data['notification_id']]=data['message']
             else:self.notifications.pop(data['notification_id'],None)
         elif domain in ('switch','fan','light'):
@@ -134,7 +134,7 @@ class RuntimeTests(unittest.IsolatedAsyncioTestCase):
         clock.now+=timedelta(seconds=16);await rt.async_tick()
         self.assertIn('control_feedback_light',rt.current.alerts)
 
-    async def test_stop_ingreenhouse_survives_unavailable_device(self):
+    async def test_stop_intent_survives_unavailable_device(self):
         rt=self.make();await rt.async_start();self.hass.set('switch.light','unavailable')
         await rt.async_command('stop',{})
         self.assertIn('light',rt.owned)

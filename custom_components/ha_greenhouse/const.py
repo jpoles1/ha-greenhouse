@@ -1,7 +1,7 @@
 """Integration constants. There are no device IDs or credentials in this module."""
 
 DOMAIN = "ha_greenhouse"
-VERSION = "0.1.0"
+VERSION = "0.1.1"
 PANEL_PATH = "ha-greenhouse-control"
 PLATFORMS = ["sensor", "binary_sensor", "switch", "select", "number", "time"]
 CHANNELS = ("light", "heater", "exhaust", "circulation", "humidifier", "pump")

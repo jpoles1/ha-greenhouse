@@ -361,7 +361,7 @@ class GreenhouseRuntime:
         self._publish()
 
     async def _dismiss_alert(self):
-        await self.hass.services.async_call("persisgreenhouse_notification","dismiss",{"notification_id":f"ha_greenhouse_{self.entry.entry_id}"},blocking=True)
+        await self.hass.services.async_call("persistent_notification","dismiss",{"notification_id":f"ha_greenhouse_{self.entry.entry_id}"},blocking=True)
 
     async def _alerts(self):
         now=dt_util.utcnow().timestamp()
@@ -381,7 +381,7 @@ class GreenhouseRuntime:
         message="\n".join(active[key] for key in due)
         for key in due:self.alert_last_sent[key]=now
         await self._persist()
-        await self.hass.services.async_call("persisgreenhouse_notification","create",{"notification_id":f"ha_greenhouse_{self.entry.entry_id}","title":self.entry.title+" needs attention","message":message},blocking=True)
+        await self.hass.services.async_call("persistent_notification","create",{"notification_id":f"ha_greenhouse_{self.entry.entry_id}","title":self.entry.title+" needs attention","message":message},blocking=True)
         if action:=a["notify_action"]:
             domain,service=action.split(".",1)
             if self.hass.services.has_service(domain,service):

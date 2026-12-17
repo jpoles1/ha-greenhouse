@@ -1,7 +1,7 @@
 /* HA Greenhouse 0.1.0 — bundled sidebar panel, no HACS card dependencies or CDN. */
 (() => {
   'use strict';
-  const VERSION='0.1.0';
+  const VERSION='0.1.1';
   const ESC=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const finite=v=>v!==''&&v!=null&&Number.isFinite(Number(v));
   const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));

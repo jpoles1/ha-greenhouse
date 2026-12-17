@@ -10,6 +10,7 @@ base=ROOT/'custom_components/ha_greenhouse'
 manifest=json.loads((base/'manifest.json').read_text(encoding='utf-8'))
 hacs=json.loads((ROOT/'hacs.json').read_text(encoding='utf-8'))
 assert manifest['domain']=='ha_greenhouse' and manifest['config_flow'] is True
+assert set(manifest['dependencies']) == {'http','frontend','panel_custom','persistent_notification','websocket_api'}, 'Unexpected Home Assistant dependency'
 assert hacs['name']=='HA Greenhouse'
 assert len([x for x in (ROOT/'custom_components').iterdir() if x.is_dir() and x.name!='__pycache__'])==1
 for file in ['__init__.py','config_flow.py','runtime.py','engine.py','websocket.py','sensor.py','switch.py','binary_sensor.py','number.py','select.py','time.py','frontend/panel.js','frontend/styles.css','translations/en.json','strings.json']:
