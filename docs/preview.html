@@ -1,7 +1,7 @@
 <!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>HA Greenhouse Integration — Simulated Preview</title><style>body{margin:0;background:#0d1510}#mount{height:100vh}</style><div id="mount"></div><script>/* HA Greenhouse 0.1.0 — bundled sidebar panel, no HACS card dependencies or CDN. */
 (() => {
   'use strict';
-  const VERSION='0.2.0';
+  const VERSION='0.2.1';
   const ESC=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const finite=v=>v!==''&&v!=null&&Number.isFinite(Number(v));
   const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
@@ -129,12 +129,12 @@
 @media(max-width:540px){.shell{padding:0}.app{border-radius:0;border-left:0;border-right:0}.identity .sub{max-width:150px}.header-right{max-width:130px}.device{align-items:flex-start;flex-wrap:wrap}.device-actions{margin-left:auto}.form-grid{grid-template-columns:1fr}.span2{grid-column:auto}.status-grid{grid-template-columns:1fr}.sticky-save{bottom:0}.entry-picker{max-width:120px}}
 
 /* The tab body owns scrolling; navigation and Save remain in the viewport. */
-:host{height:100%;max-height:100dvh;min-height:0;overflow:hidden}
+:host{height:100vh;height:100dvh;max-height:100%;min-height:0;overflow:hidden}
 .shell{height:100%;min-height:0;overflow:hidden;padding:12px}
 .app{height:100%;min-height:0;display:flex;flex-direction:column;overflow:hidden}
 header,nav,.demo-banner,.sticky-save{flex-shrink:0}
 header{padding:18px 26px}nav{padding:0 26px}
-main{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:24px 26px;scrollbar-gutter:stable}
+main{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:24px 26px;scrollbar-gutter:stable;scrollbar-width:auto;scrollbar-color:#7ba78a #17251c}
 .sticky-save{position:sticky;bottom:0;margin:0;border:0;border-top:1px solid #a9e5bd55;border-radius:0;background:#213c2c;padding:14px 26px;box-shadow:0 -8px 24px #0004;z-index:10}
 .sticky-save strong{display:block;font-size:13px}.sticky-save .caption{display:block;margin-top:3px}
 .sticky-save .primary{min-width:130px;min-height:42px;font-size:14px}.toast{bottom:96px}
@@ -169,7 +169,7 @@ nav{padding:0 18px;gap:22px;overflow-x:auto;overflow-y:hidden}nav button{padding
       if(this._tab==='events')content=this._events();
       const pages=[['overview','leaf','Overview'],['lighting','sun','Lighting'],['climate','temp','Climate'],['irrigation','drop','Irrigation'],['history','chart','History'],['settings','cog','Settings'],['events','bell','Activity']];
       const scrollTop=this.shadowRoot.querySelector('main')?.scrollTop||0,navScroll=this.shadowRoot.querySelector('nav')?.scrollLeft||0;
-      this.shadowRoot.innerHTML=`<style>
+      const markup=`<style>
     :host{display:block;--mint:#a9e5bd;--gold:#f2ca85;--blue:#9fc8ef;--ink:#e9efe8;--muted:#9ba99f;--border:#ffffff12;font-family:Inter,ui-sans-serif,system-ui,sans-serif;color:var(--ink);color-scheme:dark}
     *{box-sizing:border-box}button,input,select{font:inherit}button{cursor:pointer}button:disabled{opacity:.4;cursor:not-allowed}button,input,select{outline-offset:4px}button:focus-visible,input:focus-visible,select:focus-visible,[role=slider]:focus-visible{outline:2px solid var(--mint)}
     .app{background:radial-gradient(ellipse at 5% 0%,#27392e 0,transparent 44%),#111916;border:1px solid var(--border);border-radius:25px;overflow:hidden;min-height:800px;box-shadow:0 14px 60px #0002}
@@ -183,12 +183,12 @@ nav{padding:0 18px;gap:22px;overflow-x:auto;overflow-y:hidden}nav button{padding
 @media(max-width:540px){.shell{padding:0}.app{border-radius:0;border-left:0;border-right:0}.identity .sub{max-width:150px}.header-right{max-width:130px}.device{align-items:flex-start;flex-wrap:wrap}.device-actions{margin-left:auto}.form-grid{grid-template-columns:1fr}.span2{grid-column:auto}.status-grid{grid-template-columns:1fr}.sticky-save{bottom:0}.entry-picker{max-width:120px}}
 
 /* The tab body owns scrolling; navigation and Save remain in the viewport. */
-:host{height:100%;max-height:100dvh;min-height:0;overflow:hidden}
+:host{height:100vh;height:100dvh;max-height:100%;min-height:0;overflow:hidden}
 .shell{height:100%;min-height:0;overflow:hidden;padding:12px}
 .app{height:100%;min-height:0;display:flex;flex-direction:column;overflow:hidden}
 header,nav,.demo-banner,.sticky-save{flex-shrink:0}
 header{padding:18px 26px}nav{padding:0 26px}
-main{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:24px 26px;scrollbar-gutter:stable}
+main{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:24px 26px;scrollbar-gutter:stable;scrollbar-width:auto;scrollbar-color:#7ba78a #17251c}
 .sticky-save{position:sticky;bottom:0;margin:0;border:0;border-top:1px solid #a9e5bd55;border-radius:0;background:#213c2c;padding:14px 26px;box-shadow:0 -8px 24px #0004;z-index:10}
 .sticky-save strong{display:block;font-size:13px}.sticky-save .caption{display:block;margin-top:3px}
 .sticky-save .primary{min-width:130px;min-height:42px;font-size:14px}.toast{bottom:96px}
@@ -213,6 +213,17 @@ nav{padding:0 18px;gap:22px;overflow-x:auto;overflow-y:hidden}nav button{padding
 @container (max-width:900px){.grid,.two{grid-template-columns:1fr}.metrics{gap:10px}.metric{padding:14px}.metric svg.gauge{height:105px}}
 @container (max-width:540px){header{padding:7px 12px}nav{padding:0 12px;gap:20px}main{padding:18px 14px}.intro{flex-wrap:wrap}.metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.form-grid{grid-template-columns:1fr}.span2{grid-column:auto}.status-grid{grid-template-columns:1fr}.device{align-items:flex-start;flex-wrap:wrap}.device-actions{margin-left:auto}.sticky-save{margin:0 10px 10px;padding:8px 10px}.sticky-save .caption{display:none}.sticky-save .primary{min-width:100px}.sticky-save .btn{padding:8px}.sticky-save strong{font-size:11px}.entry-picker{max-width:120px}}
 </style><div class="shell"><div class="app">${this._demo?'<div class="demo-banner">INTERACTIVE PREVIEW · SIMULATED DATA AND DEVICES</div>':''}<header><div class="identity"><button class="sidebar-open" data-action="sidebar" aria-label="Open Home Assistant sidebar">☰</button><div class="logo">${icon('leaf')}</div><div><h1>${ESC(data.title)}</h1><p class="sub">UNIFIED ENVIRONMENTAL CONTROL</p></div></div><div class="header-right">${this._entries.length>1?`<select class="entry-picker" data-entry>${this._entries.map(e=>`<option value="${ESC(e.entry_id)}" ${this._entryId===e.entry_id?'selected':''}>${ESC(e.title)}</option>`).join('')}</select>`:`<span class="pill ${offline?'warn':''}"><i class="dot"></i>${offline?'Disconnected':s.enabled?'Automatic':'Monitoring'}</span>`}<p class="sub">${ESC(data.profile)} profile · ${ESC(this._zone())}</p></div></header><nav>${pages.map(([key,ico,name])=>`<button data-tab="${key}" class="${this._tab===key?'active':''}" aria-current="${this._tab===key?'page':'false'}">${icon(ico)}${name}</button>`).join('')}</nav><main>${offline?'<div class="notice error">Disconnected from HA. Values may be stale and controls are disabled.</div>':''}<div class="intro"><div><p class="eyebrow">HA GREENHOUSE / ${this._tab.toUpperCase()}</p><h2>${{overview:'Your growing environment.',lighting:'A rhythm for growth.',climate:'An environment in balance.',irrigation:'Water, with boundaries.',history:'Patterns over time.',settings:'One place for everything.',events:'Every action, explained.'}[this._tab]}</h2><p class="sub">${s.enabled?'Automatic controllers are active where individually enabled.':'Automatic controllers are paused. Explicit manual overrides can still run.'}</p></div><div class="row"><label class="check">${this._toggle('enabled','Enable automatic control')}Automatic</label>${this._button('Stop all','stop')}</div></div>${content}<footer class="footer"><span>HA GREENHOUSE · ${VERSION}</span><span>Local controllers · HA-native entities</span></footer></main>${this._saveBar()}</div></div>`;
+      const currentMain=this.shadowRoot.querySelector('main'),currentNav=this.shadowRoot.querySelector('nav');
+      if(currentMain&&currentNav){
+        const template=document.createElement('template');template.innerHTML=markup;
+        const next=template.content;
+        for(const selector of ['header','nav','main','.sticky-save']){
+          const current=this.shadowRoot.querySelector(selector),replacement=next.querySelector(selector);
+          if(selector==='main'||selector==='nav')current.innerHTML=replacement.innerHTML;
+          else if(current&&replacement)current.replaceWith(replacement);
+          else if(replacement)this.shadowRoot.querySelector('.app').append(replacement);
+        }
+      }else this.shadowRoot.innerHTML=markup;
       this.shadowRoot.querySelector('main').scrollTop=scrollTop;this.shadowRoot.querySelector('nav').scrollLeft=navScroll;this._paintToast();
     }
     _saveBar(){const count=Object.keys(this._draft).length;return `<div class="sticky-save" ${count?'':'hidden'} role="region" aria-label="Save dashboard settings"><div><strong>${count?count+' unsaved settings':'All changes saved'}</strong><span class="caption">${count?'Apply your changes to the integration.':'Changes apply only when you save.'}</span></div><div class="row">${this._button('Discard','discard',false,!count)}${this._button(this._busy?'Saving…':'Save changes','save',true,!count)}</div></div>`;}

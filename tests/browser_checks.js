@@ -8,6 +8,13 @@
   check('Imperial is the default display',panel.shadowRoot.textContent.includes('°F')&&panel.setting('display_units')==='Imperial');
   check('Save bar is hidden with no unsaved changes',q('.sticky-save').hidden);
   check('Gauges show live backend metrics',q('.metrics').textContent.includes('1.12'));
+  const mountHeight=document.querySelector('#mount').style.height;document.querySelector('#mount').style.height='auto';
+  const scroller=q('main');scroller.scrollTop=300;
+  check('Content scrolls when the panel parent has no explicit height',scroller.scrollHeight>scroller.clientHeight&&scroller.scrollTop>0&&panel.getBoundingClientRect().height<=innerHeight+1);
+  panel.render();check('Updates preserve the active scroll container',q('main')===scroller&&q('main').scrollTop>0);
+  document.querySelector('#mount').style.height='500px';check('Panel fits a shorter Home Assistant container',panel.getBoundingClientRect().height<=501&&scroller.scrollHeight>scroller.clientHeight);
+  document.querySelector('#mount').style.height=mountHeight;scroller.scrollTop=0;
+
   const mount=document.querySelector('#mount'),originalWidth=mount.style.width;mount.style.width='480px';
   check('Layout adapts to a narrow Home Assistant panel',getComputedStyle(q('.metrics')).gridTemplateColumns.split(' ').length===2&&q('main').scrollWidth<=q('main').clientWidth);
   const nav=q('nav');nav.scrollLeft=nav.scrollWidth;const navScroll=nav.scrollLeft;panel.render();check('Navigation scroll position survives updates',navScroll>0&&q('nav').scrollLeft===navScroll);mount.style.width=originalWidth;
