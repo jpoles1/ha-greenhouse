@@ -27,3 +27,17 @@ main{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:24p
 @media(max-width:540px){.shell{padding:0}header{padding:12px}nav{padding:0 14px;gap:20px}main{padding:18px 14px}.sticky-save{padding:12px 14px}.sticky-save .caption{display:none}.sticky-save .primary{min-width:110px}.sticky-save .row{flex-wrap:nowrap}.sticky-save strong{font-size:11px}.toast{bottom:85px}}
 
 .timeline.coincident .start-handle{transform:translateX(-100%)}.timeline.coincident .end-handle{transform:translateX(0)}
+
+/* Keep the panel chrome compact while the content owns scrolling. */
+header{padding:8px 18px;min-width:0}
+.identity{min-width:0;gap:8px}.identity>div:last-child{min-width:0}.identity h1{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.identity .sub,.header-right .sub{display:none}
+.logo{width:34px;height:34px;border-radius:10px}.logo .icon{width:21px;height:21px}.sidebar-open{padding:4px;font-size:20px}
+nav{padding:0 18px;gap:22px;overflow-x:auto;overflow-y:hidden}nav button{padding:9px 0}
+.sticky-save{position:relative;bottom:auto;margin:0 18px 12px;border:1px solid #a9e5bd55;border-radius:12px;padding:8px 14px;box-shadow:0 4px 24px #0006}
+.sticky-save[hidden]{display:none}.sticky-save .primary{min-height:38px}.sticky-save .row{flex-wrap:nowrap}
+@media(max-width:540px){header{padding:7px 12px}.identity .sub{display:none}nav{padding:0 12px;gap:20px}.sticky-save{margin:0 10px 10px;padding:8px 10px}.sticky-save .primary{min-width:100px}.sticky-save .btn{padding:8px}.intro{flex-wrap:wrap}}
+
+/* The HA sidebar can make the panel narrower than the browser window. */
+.shell{container-type:inline-size}
+@container (max-width:900px){.grid,.two{grid-template-columns:1fr}.metrics{gap:10px}.metric{padding:14px}.metric svg.gauge{height:105px}}
+@container (max-width:540px){header{padding:7px 12px}nav{padding:0 12px;gap:20px}main{padding:18px 14px}.intro{flex-wrap:wrap}.metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.form-grid{grid-template-columns:1fr}.span2{grid-column:auto}.status-grid{grid-template-columns:1fr}.device{align-items:flex-start;flex-wrap:wrap}.device-actions{margin-left:auto}.sticky-save{margin:0 10px 10px;padding:8px 10px}.sticky-save .caption{display:none}.sticky-save .primary{min-width:100px}.sticky-save .btn{padding:8px}.sticky-save strong{font-size:11px}.entry-picker{max-width:120px}}
