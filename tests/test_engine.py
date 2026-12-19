@@ -234,5 +234,70 @@ class EngineTests(unittest.TestCase):
         a=config();a['climate']['day']['heat']=1
         self.assertEqual(config()['climate']['day']['heat'],20)
 
+    def circ(self,**kwargs):
+        return config(enabled=True,circulation={"enabled":True,**kwargs})
+
+    def test_legacy_circulation_setting_migrates(self):
+        legacy={"climate":{"enabled":False,"circulation":"Always"},"entities":{"circulation":"fan.circulation"}}
+        s=e.validate(legacy)
+        self.assertNotIn("circulation",s["climate"])
+        self.assertEqual((s["circulation"]["mode"],s["circulation"]["enabled"]),("Always",False))
+        self.assertIn("circulation",legacy["climate"])
+        s=config(enabled=True,climate={"enabled":True,"circulation":"Day"})
+        self.assertEqual((s["circulation"]["mode"],s["circulation"]["enabled"]),("Light period",True))
+        self.assertFalse(e.validate({"climate":{"circulation":"Off"}})["circulation"]["enabled"])
+
+    def test_circulation_modes_follow_the_clock(self):
+        light={"start":"06:00","hours":16}
+        for mode,h,want in [("Always",3,True),("Light period",12,True),("Light period",23,False),
+                            ("Dark period",23,True),("Dark period",12,False)]:
+            with self.subTest(mode=mode,h=h):
+                self.assertIs(e.plan(self.circ(mode=mode),readings(),{},now(h),set()).desired["circulation"],want)
+        window=self.circ(mode="Time window",start="22:00",end="02:00")
+        for h,want in [(21,False),(22,True),(1,True),(2,False)]:
+            with self.subTest(window=h):self.assertIs(e.plan(window,readings(),{},now(h),set()).desired["circulation"],want)
+
+    def test_circulation_duty_cycle_is_anchored_to_period_start(self):
+        s=self.circ(mode="Time window",start="08:00",end="20:00",on_minutes=10,off_minutes=20)
+        for h,m,want in [(8,0,True),(8,9,True),(8,10,False),(8,29,False),(8,30,True),(19,59,False)]:
+            with self.subTest(h=h,m=m):
+                p=e.plan(s,readings(),{},now(h,m),set())
+                self.assertIs(p.desired["circulation"],want)
+                self.assertIn("Cycle running" if want else "Cycle resting",p.reasons["circulation"])
+
+    def test_circulation_boosts_and_hysteresis(self):
+        s=self.circ(mode="Time window",start="08:00",end="09:00",humidity_above=80,temperature_above=30,with_heater=False)
+        self.assertFalse(e.plan(s,readings(22,79),{},now(12),set()).desired["circulation"])
+        p=e.plan(s,readings(22,80),{},now(12),set())
+        self.assertTrue(p.desired["circulation"]);self.assertIn("high humidity",p.reasons["circulation"])
+        self.assertTrue(e.plan(s,readings(22,78),{"circulation":True},now(12),set()).desired["circulation"])
+        self.assertFalse(e.plan(s,readings(22,76),{"circulation":True},now(12),set()).desired["circulation"])
+        self.assertTrue(e.plan(s,readings(31,50),{},now(12),set()).desired["circulation"])
+
+    def test_circulation_mixes_air_while_heating(self):
+        s=config(enabled=True,climate={"enabled":True},circulation={"enabled":True,"mode":"Time window","start":"08:00","end":"09:00"})
+        p=e.plan(s,readings(15,60),{},now(12),set())
+        self.assertTrue(p.desired["heater"]);self.assertTrue(p.desired["circulation"])
+        self.assertIn("heating",p.reasons["circulation"])
+        s=e.validate({"circulation":{"with_heater":False}},s)
+        self.assertFalse(e.plan(s,readings(15,60),{},now(12),set()).desired["circulation"])
+
+    def test_circulation_runs_without_climate_sensors_or_control(self):
+        s=self.circ(mode="Always")
+        r=readings();del r["temperature"]
+        self.assertTrue(e.plan(s,r,{},now(),set()).desired["circulation"])
+        self.assertNotIn("circulation",e.plan(config(enabled=True,climate={"enabled":True}),readings(),{},now(),set()).desired)
+
+    def test_circulation_override_is_not_blocked_by_missing_climate_sensors(self):
+        r=readings();del r["humidity"]
+        p=e.plan(config(),r,{},now(),set(),{"circulation":{"mode":"on","until":now().timestamp()+60}})
+        self.assertTrue(p.desired["circulation"])
+
+    def test_circulation_validation(self):
+        for patch in [{"circulation":{"mode":"Sometimes"}},{"circulation":{"on_minutes":0}},{"circulation":{"off_minutes":-1}},
+                      {"circulation":{"humidity_above":120}},{"circulation":{"temperature_above":"hot"}},{"circulation":{"start":"7:00"}},
+                      {"circulation":{"enabled":True},"entities":{"circulation":""}}]:
+            with self.subTest(patch=patch),self.assertRaises(ValueError):config(**patch)
+
 
 if __name__=='__main__':unittest.main()

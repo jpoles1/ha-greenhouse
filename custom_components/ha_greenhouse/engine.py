@@ -12,7 +12,7 @@ import math
 import re
 from typing import Any
 
-from .const import CHANNELS, DEFAULTS
+from .const import CHANNELS, CIRCULATION_MODES, DEFAULTS
 
 
 def merge(base: dict, patch: dict) -> dict:
@@ -42,16 +42,38 @@ def minute_of_day(value: str) -> int:
     return hour * 60 + minute
 
 
+def migrate(patch: dict) -> dict:
+    """Upgrade settings saved by earlier versions without mutating the input.
+
+    0.3.0 and earlier stored circulation as ``climate.circulation`` (Off/Day/
+    Always) and only ran it while climate control was enabled.
+    """
+    climate = patch.get("climate")
+    if not isinstance(climate, dict) or "circulation" not in climate:
+        return patch
+    patch = {**patch, "climate": {k: v for k, v in climate.items() if k != "circulation"}}
+    old = climate["circulation"]
+    if "circulation" not in patch and old in ("Off", "Day", "Always"):
+        patch["circulation"] = {"enabled": old != "Off" and climate.get("enabled") is True,
+                                "mode": "Always" if old == "Always" else "Light period"}
+    return patch
+
+
+def _optional_number(value: Any, low: float, high: float, name: str) -> float | None:
+    return None if value is None else _number(value, low, high, name)
+
+
 def validate(patch: dict, base: dict | None = None) -> dict:
     """Reject bad inputs before any configuration or device state is changed."""
     if not isinstance(patch, dict):
         raise ValueError("Settings must be an object")
-    s = merge(DEFAULTS if base is None else base, patch)
+    s = merge(DEFAULTS if base is None else base, migrate(patch))
     if s["display_units"] not in ("Imperial", "Metric"):
         raise ValueError("Dashboard units must be Imperial or Metric")
     for obj, key in [(s, "enabled"), (s["light"], "enabled"), (s["climate"], "enabled"),
                      (s["irrigation"], "enabled"), (s["irrigation"], "require_reservoir"),
-                     (s["alerts"], "enabled"), (s["alerts"], "recovery")]:
+                     (s["alerts"], "enabled"), (s["alerts"], "recovery"), (s["circulation"], "enabled"),
+                     (s["circulation"], "with_heater"), (s["circulation"], "with_humidifier")]:
         if not isinstance(obj[key], bool):
             raise ValueError(f"{key} must be a boolean")
     for key, entity in s["entities"].items():
@@ -76,8 +98,8 @@ def validate(patch: dict, base: dict | None = None) -> dict:
     if s["light"]["preset"] not in ("Custom", "12/12", "14/10", "16/8", "18/6", "20/4"):
         raise ValueError("Unknown light preset")
     c = s["climate"]
-    if c["profile"] not in ("Auto", "Day", "Night") or c["circulation"] not in ("Off", "Day", "Always"):
-        raise ValueError("Invalid climate profile/circulation mode")
+    if c["profile"] not in ("Auto", "Day", "Night"):
+        raise ValueError("Invalid climate profile")
     for name in ("day", "night"):
         p = c[name]
         for key in ("heat", "cool"):
@@ -94,6 +116,14 @@ def validate(patch: dict, base: dict | None = None) -> dict:
         raise ValueError("Humidity hysteresis is too large for the target range")
     _number(c["min_cycle_seconds"], 0, 1800, "Minimum switching interval")
     _number(c["ventilate_co2_above"], 0, 10000, "CO2 ventilation threshold")
+    f = s["circulation"]
+    if f["mode"] not in CIRCULATION_MODES:
+        raise ValueError("Unknown circulation mode")
+    minute_of_day(f["start"]); minute_of_day(f["end"])
+    _number(f["on_minutes"], 1, 1440, "Circulation run time")
+    _number(f["off_minutes"], 0, 1440, "Circulation rest time")
+    _optional_number(f["humidity_above"], 5, 100, "Circulation humidity boost")
+    _optional_number(f["temperature_above"], -10, 50, "Circulation temperature boost")
     i = s["irrigation"]
     minute_of_day(i["start"]); minute_of_day(i["end"])
     _number(i["interval_minutes"], 5, 1440, "Irrigation interval")
@@ -120,6 +150,8 @@ def validate(patch: dict, base: dict | None = None) -> dict:
         raise ValueError("Map a light before enabling its schedule")
     if s["climate"]["enabled"] and not all(s["entities"][k] for k in ("temperature", "humidity")):
         raise ValueError("Climate control needs temperature and humidity sensors")
+    if f["enabled"] and not s["entities"]["circulation"]:
+        raise ValueError("Map a circulation fan before enabling its controller")
     if i["enabled"] and not s["entities"]["pump"]:
         raise ValueError("Map an irrigation pump before enabling automatic watering")
     if i["enabled"] and i["require_reservoir"] and not s["entities"]["reservoir_empty"]:
@@ -169,6 +201,38 @@ def psychrometrics(t: float | None, rh: float | None) -> dict:
 def light_phase(now: datetime, light: dict) -> bool:
     elapsed = (now.hour*60+now.minute-minute_of_day(light["start"])) % 1440
     return light["hours"] >= 24 or light["hours"] > 0 and elapsed < light["hours"]*60
+
+
+def circulation_window(minute: int, circulation: dict, light: dict) -> tuple[bool, int]:
+    """Return (inside the base schedule, minutes since that period began)."""
+    mode = circulation["mode"]
+    if mode == "Always":
+        return True, minute
+    if mode == "Time window":
+        start, end = minute_of_day(circulation["start"]), minute_of_day(circulation["end"])
+        duration = (end - start) % 1440 or 1440
+    else:
+        light_start, light_minutes = minute_of_day(light["start"]), round(light["hours"] * 60)
+        if mode == "Light period":
+            start, duration = light_start, light_minutes
+        else:
+            start, duration = (light_start + light_minutes) % 1440, 1440 - light_minutes
+    elapsed = (minute - start) % 1440
+    return (duration >= 1440 or elapsed < duration), elapsed
+
+
+def circulation_scheduled(minute: int, circulation: dict, light: dict) -> tuple[bool, str]:
+    """Base schedule plus optional run/rest duty cycle, from the wall clock alone."""
+    inside, elapsed = circulation_window(minute, circulation, light)
+    label = circulation["mode"].lower()
+    if not inside:
+        return False, f"Outside {label} schedule"
+    on, off = circulation["on_minutes"], circulation["off_minutes"]
+    if off <= 0:
+        return True, "Scheduled" if circulation["mode"] == "Always" else f"Scheduled ({label})"
+    if elapsed % (on + off) < on:
+        return True, f"Cycle running ({on:g} min on / {off:g} min off)"
+    return False, f"Cycle resting ({on:g} min on / {off:g} min off)"
 
 
 def water_slot(now: datetime, irrigation: dict) -> str | None:
@@ -258,7 +322,7 @@ def plan(s: dict, readings: dict[str, Reading], actual: dict[str, bool | None], 
         out.desired["light"] = day; out.reasons["light"] = "Scheduled light period" if day else "Scheduled dark period"
     if active_climate:
         if t is None or rh is None:
-            out.force_off.update(("heater","exhaust","humidifier","circulation"))
+            out.force_off.update(("heater","exhaust","humidifier"))
             out.reasons.update({role:"Climate sensor unavailable/stale" for role in out.force_off})
         else:
             heat = t < profile["heat"] if actual.get("heater") else t <= profile["heat"]-c["temperature_hysteresis"]
@@ -268,16 +332,29 @@ def plan(s: dict, readings: dict[str, Reading], actual: dict[str, bool | None], 
             high_co2 = bool(c["ventilate_co2_above"] and co2 is not None and co2 >= c["ventilate_co2_above"])
             exhaust = cooling or high_co2 or (humidity_high and dry_air and t > profile["heat"]+c["temperature_hysteresis"])
             humidify = rh < profile["rh_low"] if actual.get("humidifier") else rh <= profile["rh_low"]-c["humidity_hysteresis"]
-            out.desired.update(heater=heat and not exhaust,exhaust=exhaust,humidifier=humidify and not exhaust,
-                               circulation=c["circulation"]=="Always" or c["circulation"]=="Day" and day)
+            out.desired.update(heater=heat and not exhaust,exhaust=exhaust,humidifier=humidify and not exhaust)
             out.reasons.update(heater="Heating target" if heat and not exhaust else "Heating target satisfied / ventilation priority",
                                exhaust="Cooling" if cooling else "CO2 ventilation" if high_co2 else "Drying with outside air" if exhaust else "Ventilation not needed / outside air not drier",
-                               humidifier="Low humidity" if humidify and not exhaust else "Humidity satisfied / ventilation priority",
-                               circulation="Circulation profile")
+                               humidifier="Low humidity" if humidify and not exhaust else "Humidity satisfied / ventilation priority")
             if t >= profile["cool"] or exhaust:
                 out.force_off.add("heater")
             if rh >= profile["rh_high"] or exhaust:
                 out.force_off.add("humidifier")
+    f = s["circulation"]
+    if enabled and f["enabled"]:
+        running = bool(actual.get("circulation"))
+        scheduled, reason = circulation_scheduled(now.hour*60+now.minute, f, s["light"])
+        boosts = []
+        if f["humidity_above"] is not None and rh is not None and (rh > f["humidity_above"]-c["humidity_hysteresis"] if running else rh >= f["humidity_above"]):
+            boosts.append(f"high humidity ({rh:.0f}%)")
+        if f["temperature_above"] is not None and t is not None and (t > f["temperature_above"]-c["temperature_hysteresis"] if running else t >= f["temperature_above"]):
+            boosts.append("high temperature")
+        if f["with_heater"] and out.desired.get("heater"):
+            boosts.append("mixing while heating")
+        if f["with_humidifier"] and out.desired.get("humidifier"):
+            boosts.append("mixing while humidifying")
+        out.desired["circulation"] = scheduled or bool(boosts)
+        out.reasons["circulation"] = reason if scheduled or not boosts else "Boost: " + ", ".join(boosts)
     for role in owned-{"pump"}:
         active_override=(overrides or {}).get(role,{})
         if role not in out.desired and active_override.get("until",0)<=now.timestamp():
@@ -286,7 +363,7 @@ def plan(s: dict, readings: dict[str, Reading], actual: dict[str, bool | None], 
         if role not in CHANNELS or role == "pump" or override.get("until",0) <= now.timestamp():
             continue
         on = override.get("mode") == "on"
-        if on and role in ("heater","humidifier","exhaust","circulation"):
+        if on and role in ("heater","humidifier","exhaust"):
             if t is None or rh is None:
                 out.force_off.add(role);out.reasons[role]="Manual override blocked: climate sensors unavailable";continue
             if role=="heater" and t >= profile["cool"] or role=="humidifier" and rh >= profile["rh_high"]:

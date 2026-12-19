@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Replace device/sensor dropdowns in Settings with searchable entity pickers: type-ahead by friendly name, entity ID, area or device; keyboard navigation; live state; clear button. The camera list uses the same picker.
+- Add a dedicated circulation fan controller (Climate tab): Always / Light period / Dark period / Time window schedules, run/rest duty cycling, humidity and temperature boosts, and air mixing while the heater or humidifier runs, with a 24-hour schedule preview. Adds native `Circulation control` switch and `Circulation mode` select entities.
+- Circulation now runs independently of climate control and keeps its schedule when climate sensors are stale. The old `climate.circulation` setting (Off/Day/Always) is migrated automatically.
+- Move the camera view to the top of the Overview.
+
 ## 0.3.0
 
 - Show one or more configured cameras with Home Assistant live view when available and snapshot fallback.

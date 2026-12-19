@@ -9,7 +9,8 @@ One Home Assistant custom integration for a greenhouse: monitoring, photoperiod 
 - An automatically registered **HA Greenhouse** sidebar panel at `/ha-greenhouse-control`, with Overview, Lighting, Climate, Irrigation, History, Settings, and Activity pages.
 - Temperature/RH/CO₂ gauges; calculated air VPD, dew point, absolute humidity; greenhouse/outdoor comparisons; configurable camera views; interactive history charts.
 - Editable daily photoperiod with draggable and keyboard-accessible handles, duration presets, overnight intervals, and 0/24-hour schedules.
-- Day/night heating, ventilation, humidification, and circulation profiles; hysteresis, minimum switching intervals, and controller interlocks.
+- Day/night heating, ventilation and humidification profiles; hysteresis, minimum switching intervals, and controller interlocks.
+- Circulation fan scheduling (always, light/dark period or time window) with run/rest cycling and humidity, temperature and heater/humidifier boosts.
 - Humidity-driven ventilation only when outside air has lower vapor pressure and the greenhouse is warm enough; temperature-driven cooling does not depend on outside humidity. Optional CO₂-driven ventilation is opt-in.
 - Scheduled irrigation pulses, optional percentage soil-moisture target, reservoir-empty/leak interlocks, maximum pulse length, daily reserved-time budget, restart recovery, and a separate deadline task.
 - Timed manual overrides, an explicit Stop all command, device feedback, controller activity, and HA-native sensors/switches/setpoints grouped under one device per greenhouse.

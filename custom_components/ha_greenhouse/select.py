@@ -1,13 +1,14 @@
 """Preset/profile selectors integrated with the controller."""
 from homeassistant.components.select import SelectEntity
-from .const import DOMAIN
+from .const import CIRCULATION_MODES, DOMAIN
 from .entity import GreenhouseEntity
 
 
 async def async_setup_entry(hass,entry,async_add_entities):
     rt=hass.data[DOMAIN]["runtimes"][entry.entry_id]
     async_add_entities([GreenhouseSelect(rt,"light.preset","Photoperiod preset",["Custom","12/12","14/10","16/8","18/6","20/4"]),
-        GreenhouseSelect(rt,"climate.profile","Climate profile",["Auto","Day","Night"])])
+        GreenhouseSelect(rt,"climate.profile","Climate profile",["Auto","Day","Night"]),
+        GreenhouseSelect(rt,"circulation.mode","Circulation mode",list(CIRCULATION_MODES))])
 
 
 class GreenhouseSelect(GreenhouseEntity,SelectEntity):
