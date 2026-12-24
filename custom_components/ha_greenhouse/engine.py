@@ -12,7 +12,7 @@ import math
 import re
 from typing import Any
 
-from .const import CHANNELS, CIRCULATION_MODES, DEFAULTS
+from .const import CHANNELS, DEFAULTS, KEEP_RUNNING, PERIODIC, SCHEDULE_MODES, role_domains
 
 
 def merge(base: dict, patch: dict) -> dict:
@@ -63,6 +63,14 @@ def _optional_number(value: Any, low: float, high: float, name: str) -> float | 
     return None if value is None else _number(value, low, high, name)
 
 
+def _validate_schedule(schedule: dict, name: str) -> None:
+    if schedule["mode"] not in SCHEDULE_MODES:
+        raise ValueError(f"Unknown {name.lower()} mode")
+    minute_of_day(schedule["start"]); minute_of_day(schedule["end"])
+    _number(schedule["on_minutes"], 1, 1440, f"{name} run time")
+    _number(schedule["off_minutes"], 0, 1440, f"{name} rest time")
+
+
 def validate(patch: dict, base: dict | None = None) -> dict:
     """Reject bad inputs before any configuration or device state is changed."""
     if not isinstance(patch, dict):
@@ -73,7 +81,8 @@ def validate(patch: dict, base: dict | None = None) -> dict:
     for obj, key in [(s, "enabled"), (s["light"], "enabled"), (s["climate"], "enabled"),
                      (s["irrigation"], "enabled"), (s["irrigation"], "require_reservoir"),
                      (s["alerts"], "enabled"), (s["alerts"], "recovery"), (s["circulation"], "enabled"),
-                     (s["circulation"], "with_heater"), (s["circulation"], "with_humidifier")]:
+                     (s["circulation"], "with_heater"), (s["circulation"], "with_humidifier"),
+                     *((s[role], "enabled") for role in PERIODIC)]:
         if not isinstance(obj[key], bool):
             raise ValueError(f"{key} must be a boolean")
     for key, entity in s["entities"].items():
@@ -82,7 +91,7 @@ def validate(patch: dict, base: dict | None = None) -> dict:
         if not entity:
             continue
         domain = entity.split(".", 1)[0]
-        allowed = ("switch", "light") if key == "light" else ("switch", "fan") if key in ("exhaust", "circulation") else ("switch",) if key in CHANNELS else ("binary_sensor",) if key in ("leak", "reservoir_empty") else ("camera",) if key == "camera" else ("sensor",)
+        allowed = role_domains(key)
         if domain not in allowed:
             raise ValueError(f"{key} requires one of these domains: {', '.join(allowed)}")
     cameras = s["additional_cameras"]
@@ -117,13 +126,11 @@ def validate(patch: dict, base: dict | None = None) -> dict:
     _number(c["min_cycle_seconds"], 0, 1800, "Minimum switching interval")
     _number(c["ventilate_co2_above"], 0, 10000, "CO2 ventilation threshold")
     f = s["circulation"]
-    if f["mode"] not in CIRCULATION_MODES:
-        raise ValueError("Unknown circulation mode")
-    minute_of_day(f["start"]); minute_of_day(f["end"])
-    _number(f["on_minutes"], 1, 1440, "Circulation run time")
-    _number(f["off_minutes"], 0, 1440, "Circulation rest time")
+    _validate_schedule(f, "Circulation")
     _optional_number(f["humidity_above"], 5, 100, "Circulation humidity boost")
     _optional_number(f["temperature_above"], -10, 50, "Circulation temperature boost")
+    for role, spec in PERIODIC.items():
+        _validate_schedule(s[role], spec["name"])
     i = s["irrigation"]
     minute_of_day(i["start"]); minute_of_day(i["end"])
     _number(i["interval_minutes"], 5, 1440, "Irrigation interval")
@@ -152,6 +159,9 @@ def validate(patch: dict, base: dict | None = None) -> dict:
         raise ValueError("Climate control needs temperature and humidity sensors")
     if f["enabled"] and not s["entities"]["circulation"]:
         raise ValueError("Map a circulation fan before enabling its controller")
+    for role, spec in PERIODIC.items():
+        if s[role]["enabled"] and not s["entities"][role]:
+            raise ValueError(f"Map the {spec['name'].lower()} device before enabling its controller")
     if i["enabled"] and not s["entities"]["pump"]:
         raise ValueError("Map an irrigation pump before enabling automatic watering")
     if i["enabled"] and i["require_reservoir"] and not s["entities"]["reservoir_empty"]:
@@ -203,13 +213,13 @@ def light_phase(now: datetime, light: dict) -> bool:
     return light["hours"] >= 24 or light["hours"] > 0 and elapsed < light["hours"]*60
 
 
-def circulation_window(minute: int, circulation: dict, light: dict) -> tuple[bool, int]:
+def schedule_window(minute: int, schedule: dict, light: dict) -> tuple[bool, int]:
     """Return (inside the base schedule, minutes since that period began)."""
-    mode = circulation["mode"]
+    mode = schedule["mode"]
     if mode == "Always":
         return True, minute
     if mode == "Time window":
-        start, end = minute_of_day(circulation["start"]), minute_of_day(circulation["end"])
+        start, end = minute_of_day(schedule["start"]), minute_of_day(schedule["end"])
         duration = (end - start) % 1440 or 1440
     else:
         light_start, light_minutes = minute_of_day(light["start"]), round(light["hours"] * 60)
@@ -221,15 +231,15 @@ def circulation_window(minute: int, circulation: dict, light: dict) -> tuple[boo
     return (duration >= 1440 or elapsed < duration), elapsed
 
 
-def circulation_scheduled(minute: int, circulation: dict, light: dict) -> tuple[bool, str]:
+def schedule_state(minute: int, schedule: dict, light: dict) -> tuple[bool, str]:
     """Base schedule plus optional run/rest duty cycle, from the wall clock alone."""
-    inside, elapsed = circulation_window(minute, circulation, light)
-    label = circulation["mode"].lower()
+    inside, elapsed = schedule_window(minute, schedule, light)
+    label = schedule["mode"].lower()
     if not inside:
         return False, f"Outside {label} schedule"
-    on, off = circulation["on_minutes"], circulation["off_minutes"]
+    on, off = schedule["on_minutes"], schedule["off_minutes"]
     if off <= 0:
-        return True, "Scheduled" if circulation["mode"] == "Always" else f"Scheduled ({label})"
+        return True, "Scheduled" if schedule["mode"] == "Always" else f"Scheduled ({label})"
     if elapsed % (on + off) < on:
         return True, f"Cycle running ({on:g} min on / {off:g} min off)"
     return False, f"Cycle resting ({on:g} min on / {off:g} min off)"
@@ -251,6 +261,7 @@ class Plan:
     desired: dict[str, bool] = field(default_factory=dict)
     reasons: dict[str, str] = field(default_factory=dict)
     force_off: set[str] = field(default_factory=set)
+    release: set[str] = field(default_factory=set)
     metrics: dict[str, float | None] = field(default_factory=dict)
     alerts: dict[str, str] = field(default_factory=dict)
     water_slot: str | None = None
@@ -288,7 +299,8 @@ def watering_block(s: dict, readings: dict[str, Reading], seconds: float, used: 
 
 
 def plan(s: dict, readings: dict[str, Reading], actual: dict[str, bool | None], now: datetime,
-         owned: set[str], overrides: dict | None = None, used_water: float = 0) -> Plan:
+         owned: set[str], overrides: dict | None = None, used_water: float = 0,
+         held: set[str] = frozenset()) -> Plan:
     out = Plan()
     age = s["sensor_max_age_seconds"]
     t = temperature(readings.get("temperature"), age)
@@ -343,7 +355,7 @@ def plan(s: dict, readings: dict[str, Reading], actual: dict[str, bool | None], 
     f = s["circulation"]
     if enabled and f["enabled"]:
         running = bool(actual.get("circulation"))
-        scheduled, reason = circulation_scheduled(now.hour*60+now.minute, f, s["light"])
+        scheduled, reason = schedule_state(now.hour*60+now.minute, f, s["light"])
         boosts = []
         if f["humidity_above"] is not None and rh is not None and (rh > f["humidity_above"]-c["humidity_hysteresis"] if running else rh >= f["humidity_above"]):
             boosts.append(f"high humidity ({rh:.0f}%)")
@@ -355,9 +367,15 @@ def plan(s: dict, readings: dict[str, Reading], actual: dict[str, bool | None], 
             boosts.append("mixing while humidifying")
         out.desired["circulation"] = scheduled or bool(boosts)
         out.reasons["circulation"] = reason if scheduled or not boosts else "Boost: " + ", ".join(boosts)
-    for role in owned-{"pump"}:
+    for role in PERIODIC:
+        if enabled and s[role]["enabled"]:
+            out.desired[role], out.reasons[role] = schedule_state(now.hour*60+now.minute, s[role], s["light"])
+    for role in (owned|held)-{"pump"}:
         active_override=(overrides or {}).get(role,{})
         if role not in out.desired and active_override.get("until",0)<=now.timestamp():
+            if role in KEEP_RUNNING and role in held:
+                out.release.add(role);out.reasons[role]="Automatic controller paused; leaving device on"
+                continue
             out.force_off.add(role);out.reasons[role]="Automatic controller paused"
     for role, override in (overrides or {}).items():
         if role not in CHANNELS or role == "pump" or override.get("until",0) <= now.timestamp():

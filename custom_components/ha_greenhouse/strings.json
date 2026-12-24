@@ -34,6 +34,7 @@
           "heater": "Heater relay",
           "exhaust": "Exhaust fan",
           "circulation": "Circulation fan",
+          "aeration": "Air pump (aeration)",
           "humidifier": "Humidifier relay",
           "pump": "Irrigation pump",
           "soil_moisture": "Soil moisture (%)",

@@ -5,6 +5,7 @@ from pathlib import Path
 
 from homeassistant.components import frontend, panel_custom
 from homeassistant.components.http import StaticPathConfig
+from homeassistant.core import HassJob
 
 from .const import DOMAIN, PANEL_PATH, PLATFORMS, VERSION
 from .runtime import GreenhouseRuntime
@@ -39,6 +40,7 @@ async def async_setup_entry(hass, entry):
         root["runtimes"].pop(entry.entry_id,None)
         raise
     entry.async_on_unload(entry.add_update_listener(_options_updated))
+    entry.async_on_unload(hass.async_add_shutdown_job(HassJob(runtime.async_shutdown)))
     return True
 
 

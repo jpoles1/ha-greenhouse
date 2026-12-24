@@ -74,6 +74,14 @@
   check('Circulation settings save through the controller',seed.settings.circulation.mode==='Time window'&&seed.settings.circulation.off_minutes===15&&seed.settings.circulation.humidity_above===82&&seed.settings.circulation.enabled===true);
   const clearedBoost=q('[data-path="circulation.humidity_above"]');clearedBoost.value='';clearedBoost.dispatchEvent(new Event('change',{bubbles:true}));q('[data-action="save"]').click();await wait(70);
   check('Blank boost threshold disables it',seed.settings.circulation.humidity_above===null);
+  q('[data-tab="aeration"]').click();
+  check('Aeration has its own page, continuous by default',!!q('.aeration-panel .fan-timeline')&&q('.aeration-panel .cycle-top strong').textContent.startsWith('24')&&!q('.aeration-panel .notice')&&!!q('[data-device="aeration"][data-mode="off"]'));
+  const airRest=q('[data-path="aeration.off_minutes"]');airRest.value='45';airRest.dispatchEvent(new Event('change',{bubbles:true}));
+  check('Aeration cycle previews without a warning for short rests',panel.shadowRoot.querySelectorAll('.aeration-panel .lit.fan').length===24&&q('.aeration-panel .cycle-top strong').textContent.startsWith('6')&&!q('.aeration-panel .notice'));
+  q('[data-set="aeration.mode"][data-value="Light period"]').click();
+  check('Long gaps without air are called out',q('.aeration-panel .notice')?.textContent.includes('Longest gap: 6 h 45 min'));
+  q('[data-set="aeration.mode"][data-value="Always"]').click();q('[data-toggle="aeration.enabled"]').click();q('[data-action="save"]').click();await wait(70);
+  check('Aeration settings save without touching circulation',seed.settings.aeration.enabled===true&&seed.settings.aeration.mode==='Always'&&seed.settings.aeration.off_minutes===45&&seed.settings.circulation.off_minutes===15);
   q('[data-tab="irrigation"]').click();
   check('Watering screen shows budget and interlock state',panel.shadowRoot.textContent.includes('Reserved today')&&panel.shadowRoot.textContent.includes('Interlocks clear'));
   q('[data-action="water"]').click();await wait(70);
@@ -81,7 +89,7 @@
   q('[data-action="stop"]').click();await wait(70);
   check('Stop pauses automatic control and ends watering',seed.settings.enabled===false&&seed.water.until===0);
   q('[data-tab="settings"]').click();
-  check('Mappings and all controllers live in one panel',q('[data-picker="entities.heater"]')&&q('[data-picker="entities.pump"]')&&q('[data-path="alerts.notify_action"]'));
+  check('Mappings and all controllers live in one panel',q('[data-picker="entities.heater"]')&&q('[data-picker="entities.pump"]')&&q('[data-picker="entities.aeration"]')&&q('[data-path="alerts.notify_action"]'));
   hass.states['switch.bench_heater']={entity_id:'switch.bench_heater',state:'off',attributes:{friendly_name:'Bench Heat Mat'}};hass.states['sensor.bench_temp']={entity_id:'sensor.bench_temp',state:'21',attributes:{friendly_name:'Bench temperature',unit_of_measurement:'°C'}};
   hass.areas={potting:{area_id:'potting',name:'Potting Shed'}};hass.entities={'switch.bench_heater':{entity_id:'switch.bench_heater',area_id:'potting'}};
   const heaterInput=q('[data-picker="entities.heater"] input');check('Entity picker shows the friendly name and entity ID',heaterInput.value==='heater'&&q('[data-picker="entities.heater"] .picker-id').textContent==='switch.heater');

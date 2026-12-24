@@ -4,9 +4,23 @@ DOMAIN = "ha_greenhouse"
 VERSION = "0.3.0"
 PANEL_PATH = "ha-greenhouse-control"
 PLATFORMS = ["sensor", "binary_sensor", "switch", "select", "number", "time"]
-CHANNELS = ("light", "heater", "exhaust", "circulation", "humidifier", "pump")
+SCHEDULE_MODES = ("Always", "Light period", "Dark period", "Time window")
+
+# Simple on/off devices driven only by a base schedule and a run/rest cycle.
+# Each entry gets its own settings section, entity role, native switch/select
+# and control loop. To add one, also describe it in PERIODIC in panel.js and
+# label its role in strings.json and translations/en.json.
+# ``keep_running`` devices are left on, never off, when control is released.
+PERIODIC = {
+    "aeration": {
+        "name": "Aeration", "domains": ("switch", "fan"), "keep_running": True,
+        "defaults": {"enabled": False, "mode": "Always", "start": "06:00", "end": "22:00",
+                     "on_minutes": 15, "off_minutes": 0},
+    },
+}
+KEEP_RUNNING = tuple(role for role, spec in PERIODIC.items() if spec["keep_running"])
+CHANNELS = ("light", "heater", "exhaust", "circulation", *PERIODIC, "humidifier", "pump")
 METRICS = ("temperature", "humidity", "co2", "outside_temperature", "outside_humidity", "soil_moisture", "power", "energy")
-CIRCULATION_MODES = ("Always", "Light period", "Dark period", "Time window")
 SENSOR_ROLES = METRICS + ("vpd", "outside_vpd", "reservoir_empty", "leak", "camera")
 
 DEFAULTS = {
@@ -33,6 +47,7 @@ DEFAULTS = {
         "humidity_above": None, "temperature_above": None,
         "with_heater": True, "with_humidifier": True,
     },
+    **{role: dict(spec["defaults"]) for role, spec in PERIODIC.items()},
     "irrigation": {
         "enabled": False, "start": "08:00", "end": "18:00",
         "interval_minutes": 360, "seconds": 10, "max_run_seconds": 30,
@@ -46,3 +61,18 @@ DEFAULTS = {
     },
     "sensor_max_age_seconds": 300,
 }
+
+
+def role_domains(role: str) -> tuple[str, ...]:
+    """Entity domains that may be assigned to a control or sensor role."""
+    if role in PERIODIC:
+        return PERIODIC[role]["domains"]
+    if role == "light":
+        return ("switch", "light")
+    if role in ("exhaust", "circulation"):
+        return ("switch", "fan")
+    if role in CHANNELS:
+        return ("switch",)
+    if role in ("leak", "reservoir_empty"):
+        return ("binary_sensor",)
+    return ("camera",) if role == "camera" else ("sensor",)

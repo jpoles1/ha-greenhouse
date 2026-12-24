@@ -300,4 +300,28 @@ class EngineTests(unittest.TestCase):
             with self.subTest(patch=patch),self.assertRaises(ValueError):config(**patch)
 
 
+    def test_aeration_defaults_are_off_and_continuous(self):
+        s=e.validate({"entities":{"aeration":"switch.air"}})
+        self.assertFalse(s["aeration"]["enabled"])
+        s=config(enabled=True,entities={"aeration":"switch.air"},aeration={"enabled":True})
+        for h in (0,3,12,23):self.assertTrue(e.plan(s,{},{},now(h),set()).desired["aeration"])
+
+    def test_aeration_cycle_ignores_sensors_and_climate(self):
+        s=config(enabled=True,entities={"aeration":"switch.air"},aeration={"enabled":True,"on_minutes":10,"off_minutes":5})
+        for m,want in [(0,True),(9,True),(10,False),(14,False),(15,True)]:
+            with self.subTest(m=m):self.assertIs(e.plan(s,{},{},now(12,m),set()).desired["aeration"],want)
+
+    def test_aeration_is_released_on_but_other_devices_off(self):
+        s=config(entities={"aeration":"switch.air"})
+        p=e.plan(s,readings(),{},now(),{"aeration","light"},held={"aeration"})
+        self.assertEqual(p.release,{"aeration"});self.assertEqual(p.force_off,{"light"})
+        # Owned but no longer held means an explicit stop still being retried.
+        self.assertEqual(e.plan(s,readings(),{},now(),{"aeration"}).force_off,{"aeration"})
+
+    def test_aeration_validation(self):
+        for patch in [{"aeration":{"mode":"Sometimes"}},{"aeration":{"on_minutes":0}},{"aeration":{"off_minutes":None}},{"aeration":{"enabled":1}},
+                      {"aeration":{"end":"25:00"}},{"aeration":{"enabled":True}},{"entities":{"aeration":"light.air"}},{"entities":{"aeration":"switch.pump"}}]:
+            with self.subTest(patch=patch),self.assertRaises(ValueError):config(**patch)
+
+
 if __name__=='__main__':unittest.main()

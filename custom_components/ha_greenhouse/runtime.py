@@ -12,7 +12,7 @@ from homeassistant.helpers.event import async_track_state_change_event, async_tr
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
-from .const import CHANNELS, DOMAIN, METRICS
+from .const import CHANNELS, DOMAIN, KEEP_RUNNING, METRICS, PERIODIC
 from .engine import Reading, plan, validate, watering_block, water_slot
 
 _LOGGER = logging.getLogger(__name__)
@@ -27,6 +27,9 @@ class GreenhouseRuntime:
         self.listeners = set()
         self.unsubscribers = []
         self.owned: dict[str,str] = {}
+        # Keep-running devices under control, including while resting (off).
+        # They are switched on, not off, when control ends.
+        self.held: dict[str,str] = {}
         self.overrides: dict[str,dict] = {}
         self.last_change = {}
         self.events = []
@@ -57,6 +60,7 @@ class GreenhouseRuntime:
         self._check_actuator_assignments(self.settings)
         saved = await self.store.async_load() or {}
         self.owned = {key:value for key,value in saved.get("owned",{}).items() if key in CHANNELS and isinstance(value,str)}
+        self.held = {key:value for key,value in saved.get("held",{}).items() if key in KEEP_RUNNING and value==self.settings["entities"][key]}
         self.overrides = saved.get("overrides",{})
         self.water.update(saved.get("water",{}))
         self.snoozed_until = saved.get("snoozed_until",0)
@@ -114,7 +118,7 @@ class GreenhouseRuntime:
 
     async def _persist(self,required=True):
         try:
-            await self.store.async_save({"owned":self.owned,"overrides":self.overrides,"water":self.water,
+            await self.store.async_save({"owned":self.owned,"held":self.held,"overrides":self.overrides,"water":self.water,
                 "snoozed_until":self.snoozed_until,"alert_last_sent":self.alert_last_sent,
                 "acknowledged":sorted(self.acknowledged),"events":self.events[-100:],"last_change":self.last_change})
         except Exception as err:
@@ -146,6 +150,9 @@ class GreenhouseRuntime:
         async with self.lock:
             if updated==self.settings:
                 return
+            for role,entity in list(self.held.items()):
+                if updated["entities"][role]!=entity:
+                    await self._unmap_held(role,replaced=bool(updated["entities"][role]))
             for role,entity in list(self.owned.items()):
                 if updated["entities"][role]!=entity:
                     await self._set_output(role,False,entity=entity,force=True)
@@ -192,6 +199,8 @@ class GreenhouseRuntime:
                 self.settings=validate({"enabled":False},self.settings)
                 self.hass.config_entries.async_update_entry(self.entry,options=self.settings)
                 self.overrides.clear()
+                # An explicit stop also applies to keep-running devices.
+                self.held.clear()
                 await self._stop_water("Watering stopped")
                 for role in CHANNELS:
                     if entity:=self.settings["entities"][role]:
@@ -277,9 +286,50 @@ class GreenhouseRuntime:
         if running:self.event(reason)
         await self._persist(required=False)
 
+    def _held_off(self,role):
+        """Whether an unexpired manual Off is in effect for a role."""
+        override=self.overrides.get(role,{})
+        return override.get("mode")=="off" and override.get("until",0)>dt_util.utcnow().timestamp()
+
+    async def _hold(self,actual):
+        """Record keep-running devices before the plan may switch them off."""
+        changed=False
+        for role in KEEP_RUNNING:
+            entity=self.settings["entities"][role]
+            if not entity or role not in self.current.desired or self.held.get(role)==entity:continue
+            if self._held_off(role):
+                # A manual Off on a device that was already off takes nothing over.
+                if not actual.get(role):continue
+            elif role in self.current.force_off:continue  # Retrying an explicit stop.
+            self.held[role]=entity;changed=True
+        if changed:await self._persist(required=False)
+
+    async def _release(self,role):
+        """Leave a keep-running device on; it stays held until confirmed on."""
+        entity=self.held[role]
+        await self._set_output(role,True,entity=entity,force=True)
+        state=self.hass.states.get(entity)
+        if state and state.state=="on":
+            self.owned.pop(role,None);self.held.pop(role,None)
+            self.event(f"{role.title()}: control released, device left on")
+            await self._persist(required=False)
+
+    async def _unmap_held(self,role,replaced):
+        """Best effort, so a dead device can always be unassigned or replaced."""
+        if replaced:await self._set_output(role,False,entity=self.held[role],force=True)
+        elif not self._held_off(role):await self._release(role)
+        self.held.pop(role,None);self.owned.pop(role,None);self.overrides.pop(role,None)
+        self.pending.pop(role,None);self.failures.pop(role,None);self.failures.pop("feedback_"+role,None)
+
+    async def _release_all(self):
+        for role in list(self.held):
+            if not self._held_off(role):await self._release(role)
+
     async def _set_output(self,role,on,entity=None,force=False):
         entity=entity or self.settings["entities"][role]
         if not entity:return False
+        # Failing to record ownership must not keep a keep-running device off.
+        durable=on and role not in KEEP_RUNNING
         state=self.hass.states.get(entity)
         if state is None or state.state not in ("on","off"):
             self.failures[role]=f"{role.title()} device unavailable; requested {'on' if on else 'off'}"
@@ -294,9 +344,9 @@ class GreenhouseRuntime:
             elif self.owned.get(role)==entity:self.owned.pop(role,None)
             self.failures.pop(role,None)
             self.pending.pop(role,None);self.failures.pop("feedback_"+role,None)
-            if previous!=self.owned.get(role):await self._persist(required=on)
+            if previous!=self.owned.get(role):await self._persist(required=durable)
             return True
-        if not force and role not in ("light","pump") and dt_util.utcnow().timestamp()-self.last_change.get(role,0)<self.settings["climate"]["min_cycle_seconds"]:
+        if not force and role not in ("light","pump",*PERIODIC) and dt_util.utcnow().timestamp()-self.last_change.get(role,0)<self.settings["climate"]["min_cycle_seconds"]:
             if self.current:
                 remaining=self.settings["climate"]["min_cycle_seconds"]-(dt_util.utcnow().timestamp()-self.last_change.get(role,0))
                 self.current.reasons[role]=f"Waiting for minimum switching interval ({remaining:.0f}s)"
@@ -307,7 +357,7 @@ class GreenhouseRuntime:
         self.owned[role]=entity
         # Starting requires a durable ownership record. Stopping must not wait
         # for a healthy storage device: issue the off request before saving.
-        if on:await self._persist()
+        if on:await self._persist(required=durable)
         try:
             async with asyncio.timeout(5):
                 await self.hass.services.async_call(domain,"turn_on" if on else "turn_off",{"entity_id":entity},blocking=True)
@@ -323,13 +373,16 @@ class GreenhouseRuntime:
             self.pending.pop(role,None);self.failures.pop("feedback_"+role,None)
         elif self.pending.get(role,{}).get("state")!=on:
             self.pending[role]={"state":on,"since":dt_util.utcnow().timestamp()}
-        self.event(f"{role.title()}: {'on' if on else 'off'} requested")
-        await self._persist(required=on)
+        # Routine run/rest switching would push everything else out of the log.
+        if force or role not in PERIODIC:self.event(f"{role.title()}: {'on' if on else 'off'} requested")
+        await self._persist(required=durable)
         return True
 
     async def async_tick(self):
         if self.stopping:return
         async with self.lock:
+            # Unloading may have finished while this tick waited for the lock.
+            if self.stopping:return
             self._reset_budget()
             readings,actual=self._readings()
             now=dt_util.utcnow().timestamp()
@@ -341,7 +394,8 @@ class GreenhouseRuntime:
             expired=[key for key,value in self.overrides.items() if value.get("until",0)<=now]
             for key in expired:self.overrides.pop(key)
             if expired:await self._persist(required=False)
-            self.current=plan(self.settings,readings,actual,dt_util.now(),set(self.owned),self.overrides,self.water["used"])
+            self.current=plan(self.settings,readings,actual,dt_util.now(),set(self.owned),self.overrides,self.water["used"],set(self.held))
+            await self._hold(actual)
             if self.water["until"]:
                 # Budget was reserved at start, so don't count this pulse twice.
                 block=watering_block(self.settings,readings,1,max(0,self.water["used"]-1))
@@ -349,8 +403,13 @@ class GreenhouseRuntime:
                     await self._stop_water("Watering stopped: "+(block or "deadline"))
             elif "pump" in self.owned:
                 await self._stop_water("Retrying pump stop")
+            # After any watering stop, keep-running devices go first so another device's failure cannot delay them.
+            for role in self.current.release:await self._release(role)
+            for role in KEEP_RUNNING:
+                if role in self.current.desired and self.settings["entities"][role]:
+                    await self._set_output(role,self.current.desired[role],force=role in self.current.force_off)
             for role,wanted in self.current.desired.items():
-                if self.settings["entities"][role]:
+                if role not in KEEP_RUNNING and self.settings["entities"][role]:
                     await self._set_output(role,wanted,force=role in self.current.force_off)
             slot=self.current.water_slot
             if slot and slot!=self.water["last_slot"] and not self.water["until"]:
@@ -401,6 +460,12 @@ class GreenhouseRuntime:
             "snoozed_until":self.snoozed_until,"events":list(reversed(self.events[-100:])),
             "timezone":self.hass.config.time_zone,"entity_ids":dict(self.entity_ids)}
 
+    async def async_shutdown(self):
+        """Home Assistant is stopping: do not strand a device mid-rest."""
+        self.stopping=True
+        async with self.lock:
+            await self._release_all()
+
     async def async_stop(self):
         self.stopping=True
         if self.refresh_task and self.refresh_task is not asyncio.current_task():
@@ -408,8 +473,10 @@ class GreenhouseRuntime:
         for unsub in self.unsubscribers:unsub()
         if hasattr(self,"_unsub_sources"):self._unsub_sources()
         async with self.lock:
+            await self._release_all()
             await self._stop_water("Controller unloading")
             for role,entity in list(self.owned.items()):
+                if role in self.held and not self._held_off(role):continue
                 await self._set_output(role,False,entity=entity,force=True)
             await self._persist(required=False)
         self.listeners.clear()

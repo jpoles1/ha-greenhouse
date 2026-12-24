@@ -18,7 +18,13 @@ HA config-entry options are the canonical settings. A panel save validates a com
 
 Operational state uses a versioned per-entry `Store`: owned output identities, override deadlines, watering deadline/budget/last slot, last switching times, alert acknowledgement/snooze/cooldowns, and a bounded activity log. Pump deadline/budget and output ownership are persisted before activation. Commands and general control decisions are serialized with a lock. Source updates are coalesced; a 15-second reconciliation interval also handles static readings and clock boundaries.
 
-The controller distinguishes mapped devices from owned outputs. It leaves externally on devices alone when the integration is merely monitoring. Enabling control or explicitly issuing an override authorizes control of that channel. Pausing releases owned channels to off; the explicit Stop all command requests off for every mapped actuator. Failed or unconfirmed stops retain ownership so reconciliation/recovery can retry. Remapping an owned output first stops the old entity and fails if that cannot be confirmed.
+The controller distinguishes mapped devices from owned outputs. It leaves externally on devices alone when the integration is merely monitoring. Enabling control or explicitly issuing an override authorizes control of that channel. Pausing releases owned channels to off (keep-running devices to on, see below); the explicit Stop all command requests off for every mapped actuator. Failed or unconfirmed stops retain ownership so reconciliation/recovery can retry. Remapping an owned output first stops the old entity and fails if that cannot be confirmed.
+
+## Periodic devices
+
+`PERIODIC` in `const.py` is a registry of on/off devices driven only by a base schedule and a run/rest cycle. Aeration is the first entry. The registry supplies the role, allowed domains, default settings, validation, control loop and native switch/select. Adding another device takes one registry entry, a matching `PERIODIC` entry in `panel.js` (its page and wording), and a role label in `strings.json` and `translations/en.json`. Circulation shares the same schedule functions and panel editor but keeps its own climate boosts.
+
+Devices with `keep_running` are released to on instead of off. Ownership alone cannot express this because a resting device is off and therefore not owned, so the runtime also persists a `held` map of the devices it controls. A held device leaves that map only once it is confirmed on, or on Stop all, which clears the map so failed stops are retried as off. An unexpired manual Off is respected on unload. Home Assistant shutdown uses a shutdown job, which runs before integrations disconnect. A storage failure does not block these devices from turning on.
 
 ## Irrigation deadline path
 

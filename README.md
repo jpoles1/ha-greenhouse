@@ -6,11 +6,12 @@ One Home Assistant custom integration for a greenhouse: monitoring, photoperiod 
 
 ## Features
 
-- An automatically registered **HA Greenhouse** sidebar panel at `/ha-greenhouse-control`, with Overview, Lighting, Climate, Irrigation, History, Settings, and Activity pages.
+- An automatically registered **HA Greenhouse** sidebar panel at `/ha-greenhouse-control`, with Overview, Lighting, Climate, Irrigation, Aeration, History, Settings, and Activity pages.
 - Temperature/RH/CO₂ gauges; calculated air VPD, dew point, absolute humidity; greenhouse/outdoor comparisons; configurable camera views; interactive history charts.
 - Editable daily photoperiod with draggable and keyboard-accessible handles, duration presets, overnight intervals, and 0/24-hour schedules.
 - Day/night heating, ventilation and humidification profiles; hysteresis, minimum switching intervals, and controller interlocks.
 - Circulation fan scheduling (always, light/dark period or time window) with run/rest cycling and humidity, temperature and heater/humidifier boosts.
+- Air pump scheduling for deep water culture, with run/rest cycling, that leaves the pump running when control stops.
 - Humidity-driven ventilation only when outside air has lower vapor pressure and the greenhouse is warm enough; temperature-driven cooling does not depend on outside humidity. Optional CO₂-driven ventilation is opt-in.
 - Scheduled irrigation pulses, optional percentage soil-moisture target, reservoir-empty/leak interlocks, maximum pulse length, daily reserved-time budget, restart recovery, and a separate deadline task.
 - Timed manual overrides, an explicit Stop all command, device feedback, controller activity, and HA-native sensors/switches/setpoints grouped under one device per greenhouse.
@@ -37,7 +38,8 @@ The integration's interface and commands are admin-only. HA-native entities use 
 | Light | `switch`, `light` | On/off photoperiod and timed overrides |
 | Heater | `switch` | Heating target and hysteresis |
 | Exhaust | `switch`, `fan` | On/off cooling, drying, optional CO₂ ventilation |
-| Circulation | `switch`, `fan` | Off / Day / Always |
+| Circulation | `switch`, `fan` | Schedule, run/rest cycle and automatic boosts |
+| Air pump (aeration) | `switch`, `fan` | Schedule and run/rest cycle; left on when control stops |
 | Humidifier | `switch` | RH target band and hysteresis |
 | Irrigation pump | `switch` | Bounded watering pulses only |
 | Temperature / outside temperature | `sensor`, °C or °F | Converted internally to °C |
@@ -58,7 +60,7 @@ The tab content scrolls within the viewport while navigation and the bottom Save
 - A photoperiod starts inclusively and ends exclusively. Presets change the duration, preserving the chosen start time.
 - Schedules follow HA local wall time, including DST changes. A DST transition can change actual runtime by an hour; it does not change the configured interval.
 - Explicit timed overrides work while automatic control is paused. They are persisted with absolute deadlines. Heater overrides are limited to an hour; other non-pump overrides to 24 hours.
-- Auto cancels the channel's override. If automatic control is paused, an integration-owned output is released to off; externally owned outputs are left alone.
+- Auto cancels the channel's override. If automatic control is paused, an integration-owned output is released to off (the air pump is released to on); externally owned outputs are left alone.
 - **Stop all** pauses automatic control, clears overrides, ends watering, and sends off commands to all mapped actuators. It is a software stop request: always check actual device feedback.
 
 ## Climate behavior
@@ -70,6 +72,16 @@ The default day profile is 20°C heat / 28°C cool / 45–75% RH; night is 16°C
 Heating turns on below target minus hysteresis, and off at target. Cooling turns on at the upper threshold and off below threshold minus hysteresis. RH control uses an analogous dead band. The controller avoids heating/humidifying against an active exhaust request. Fresh temperature and RH are required for climate output; missing/stale data issues off requests immediately, bypassing switching limits. Optional outside readings are required for humidity-driven drying but not for high-temperature cooling.
 
 Analog freshness uses HA's last-reported time, not merely last-changed. Binary interlocks frequently report only on changes, so their health relies on HA availability; configure their source devices to expose loss of communication correctly.
+
+## Aeration
+
+Assign an air pump under **Settings**, then set it up on the **Aeration** page. Both Automatic control and Aeration control must be on. The default is continuous air; add a rest time to cycle the pump, or limit it to the light period, dark period or a time window. Times are in whole minutes of HA local time, and cycles restart at the start of each scheduled period (midnight for Always). Aeration does not depend on any sensor or on the climate switching interval.
+
+Submerged roots need oxygen, so whenever the integration lets go of the air pump it leaves it **on**, even if it was resting: when automatic or aeration control is paused, a manual override ends while paused, the pump is unassigned, the integration reloads or unloads, or Home Assistant shuts down normally. If the pump is unavailable at that moment, the request is retried. Once released, the integration does not touch the pump until it is controlled again.
+
+The pump turns off when the schedule calls for it, for a timed manual Off, or for **Stop all**. After Stop all it stays off until you turn it or automatic control back on. Assigning a different device turns the previous one off.
+
+**A crash, power cut or lost connection during a rest leaves the pump off until HA recovers.** For protection against that, run the pump continuously, and use a plug or relay that defaults to on after a power loss. Routine schedule switching is not listed in Activity; failures and manual actions are.
 
 ## Irrigation limits
 

@@ -6,12 +6,11 @@ from homeassistant import config_entries
 from homeassistant.core import callback
 from homeassistant.helpers import selector
 
-from .const import CHANNELS, DOMAIN, SENSOR_ROLES
+from .const import CHANNELS, DOMAIN, SENSOR_ROLES, role_domains
 
 
 def role_selector(role):
-    domains = ["switch", "light"] if role == "light" else ["switch", "fan"] if role in ("exhaust", "circulation") else ["switch"] if role in CHANNELS else ["binary_sensor"] if role in ("reservoir_empty", "leak") else ["camera"] if role == "camera" else ["sensor"]
-    return selector.EntitySelector(selector.EntitySelectorConfig(domain=domains))
+    return selector.EntitySelector(selector.EntitySelectorConfig(domain=list(role_domains(role))))
 
 
 class GreenhouseConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):

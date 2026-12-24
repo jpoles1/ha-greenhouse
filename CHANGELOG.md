@@ -4,6 +4,7 @@
 
 - Replace device/sensor dropdowns in Settings with searchable entity pickers: type-ahead by friendly name, entity ID, area or device; keyboard navigation; live state; clear button. The camera list uses the same picker.
 - Add a dedicated circulation fan controller (Climate tab): Always / Light period / Dark period / Time window schedules, run/rest duty cycling, humidity and temperature boosts, and air mixing while the heater or humidifier runs, with a 24-hour schedule preview. Adds native `Circulation control` switch and `Circulation mode` select entities.
+- Add an Aeration page and air pump role for deep water culture: the same schedules and run/rest cycling as circulation, continuous by default, with a warning when the schedule leaves long gaps. The pump is left on, not off, when control is paused or unloaded or Home Assistant shuts down. Adds native `Aeration control` switch and `Aeration mode` select entities.
 - Circulation now runs independently of climate control and keeps its schedule when climate sensors are stale. The old `climate.circulation` setting (Off/Day/Always) is migrated automatically.
 - Move the camera view to the top of the Overview.
 

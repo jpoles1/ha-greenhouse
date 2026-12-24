@@ -271,4 +271,100 @@ class RuntimeTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ValueError):await rt.async_command('water',{'seconds':True})
 
 
+    def air(self,**patch):
+        """12:00 is the start of a run; 12:10-12:15 is a rest."""
+        return self.make(**{'enabled':True,'entities':{'aeration':'switch.aeration'},'aeration':{'enabled':True,'on_minutes':10,'off_minutes':5},**patch})
+    def air_state(self):return self.hass.states['switch.aeration'].state
+    async def resting(self,**patch):
+        rt=self.air(**patch);await rt.async_start();clock.now+=timedelta(minutes=10);await rt.async_tick()
+        self.assertEqual(self.air_state(),'off');return rt
+
+    async def test_aeration_cycles_regardless_of_climate_switching_limit(self):
+        rt=self.air(climate={'min_cycle_seconds':1800});await rt.async_start();self.assertEqual(self.air_state(),'on')
+        clock.now+=timedelta(minutes=10);await rt.async_tick();self.assertEqual(self.air_state(),'off')
+        clock.now+=timedelta(minutes=5);await rt.async_tick();self.assertEqual(self.air_state(),'on')
+        self.assertFalse([x for x in rt.events if 'Aeration' in x['message']])
+
+    async def test_pausing_during_rest_leaves_air_on_then_lets_go(self):
+        for patch in ({'enabled':False},{'aeration':{'enabled':False}}):
+            with self.subTest(patch=patch):
+                clock.now=datetime(2026,12,17,12,tzinfo=timezone.utc);rt=await self.resting()
+                await rt.async_configure(patch);self.assertEqual(self.air_state(),'on')
+                self.assertFalse(rt.held);self.assertNotIn('aeration',rt.owned)
+                self.hass.set('switch.aeration','off');await rt.async_tick();self.assertEqual(self.air_state(),'off')
+
+    async def test_unload_and_shutdown_during_rest_leave_air_on(self):
+        for method in ('async_stop','async_shutdown'):
+            with self.subTest(method=method):
+                clock.now=datetime(2026,12,17,12,tzinfo=timezone.utc);rt=await self.resting()
+                await getattr(rt,method)();self.assertEqual(self.air_state(),'on')
+                await rt.async_tick();self.assertEqual(self.air_state(),'on')
+                self.assertFalse(stores['ha_greenhouse.test-entry']['held'])
+
+    async def test_tick_waiting_on_unload_does_not_restart_the_rest(self):
+        rt=await self.resting();await rt.lock.acquire()
+        stop=asyncio.create_task(rt.async_stop());await asyncio.sleep(0)
+        rt.stopping=False;tick=asyncio.create_task(rt.async_tick());await asyncio.sleep(0);rt.stopping=True
+        rt.lock.release();await stop;await tick
+        self.assertEqual(self.air_state(),'on')
+
+    async def test_stop_all_turns_air_off_and_keeps_it_off(self):
+        rt=self.air();await rt.async_start();await rt.async_command('stop',{})
+        self.assertEqual(self.air_state(),'off')
+        await rt.async_tick();await rt.async_stop();self.assertEqual(self.air_state(),'off')
+
+    async def test_failed_stop_all_keeps_retrying_off(self):
+        rt=self.air();await rt.async_start();self.hass.services.fail.add('switch.aeration')
+        await rt.async_command('stop',{});self.assertEqual(self.air_state(),'on')
+        self.hass.services.fail.clear();await rt.async_tick();self.assertEqual(self.air_state(),'off')
+
+    async def test_manual_off_is_respected_until_it_ends(self):
+        rt=self.air();await rt.async_start()
+        await rt.async_command('override',{'channel':'aeration','mode':'off','seconds':600})
+        await rt.async_configure({'enabled':False});self.assertEqual(self.air_state(),'off')
+        await rt.async_stop();self.assertEqual(self.air_state(),'off')
+        recovered=self.air(enabled=False);await recovered.async_start();self.assertEqual(self.air_state(),'off')
+        clock.now+=timedelta(seconds=601);await recovered.async_tick();self.assertEqual(self.air_state(),'on')
+
+    async def test_manual_off_on_an_idle_pump_does_not_start_it_later(self):
+        rt=self.air(enabled=False);await rt.async_start()
+        await rt.async_command('override',{'channel':'aeration','mode':'off','seconds':60})
+        clock.now+=timedelta(seconds=61);await rt.async_tick();self.assertEqual(self.air_state(),'off')
+
+    async def test_unavailable_pump_is_left_on_once_it_returns(self):
+        rt=await self.resting();self.hass.set('switch.aeration','unavailable')
+        await rt.async_configure({'enabled':False});self.assertIn('aeration',rt.held)
+        self.assertIn('control_aeration',rt.current.alerts)
+        await rt.async_stop();recovered=self.air(enabled=False);self.hass.set('switch.aeration','off')
+        await recovered.async_start();self.assertEqual(self.air_state(),'on');self.assertFalse(recovered.held)
+
+    async def test_crash_during_rest_recovers_when_paused(self):
+        await self.resting();recovered=self.air(enabled=False);await recovered.async_start()
+        self.assertEqual(self.air_state(),'on')
+
+    async def test_unmapping_leaves_air_on_and_replacing_stops_the_old_device(self):
+        rt=await self.resting();await rt.async_configure({'aeration':{'enabled':False},'entities':{'aeration':''}})
+        self.assertEqual(self.air_state(),'on');self.assertFalse(rt.held)
+        clock.now=datetime(2026,12,17,12,tzinfo=timezone.utc);self.hass.set('switch.new_air','off')
+        rt=self.air();await rt.async_start();await rt.async_configure({'entities':{'aeration':'switch.new_air'}})
+        self.assertEqual(self.air_state(),'off');self.assertEqual(self.hass.states['switch.new_air'].state,'on')
+
+    async def test_dead_air_pump_can_be_replaced(self):
+        rt=self.air();await rt.async_start();self.hass.set('switch.new_air','off');self.hass.set('switch.aeration','unavailable')
+        await rt.async_configure({'entities':{'aeration':'switch.new_air'}})
+        self.assertEqual(self.hass.states['switch.new_air'].state,'on');self.assertNotIn('aeration',rt.failures)
+
+    async def test_storage_failure_does_not_cut_air(self):
+        rt=await self.resting(light={'enabled':True})
+        async def broken_save(value):raise OSError('Simulated full disk')
+        rt.store.async_save=broken_save;self.hass.set('switch.light','off');clock.now+=timedelta(minutes=5)
+        with self.assertRaises(OSError):await rt.async_tick()
+        self.assertEqual(self.air_state(),'on')
+
+    async def test_mapping_an_air_pump_does_not_switch_it(self):
+        for state in ('on','off'):
+            self.hass.set('switch.aeration',state);rt=self.air(enabled=False);await rt.async_start();await rt.async_stop()
+            self.assertEqual(self.air_state(),state)
+
+
 if __name__=='__main__':unittest.main()
